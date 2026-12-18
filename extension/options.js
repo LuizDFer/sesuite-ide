@@ -10,3 +10,61 @@ $("reset").onclick=()=>apply(defaults);
 $("export").onclick=()=>{const a=document.createElement("a");const url=URL.createObjectURL(new Blob([JSON.stringify(read(),null,2)],{type:"application/json"}));a.href=url;a.download="sesuite-ide-theme.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 $("import").onclick=()=>$("file").click();
 $("file").onchange=async()=>{try{const f=$("file").files[0];if(!f)return;if(f.size>65536)throw Error("JSON grande demais.");const s=JSON.parse(await f.text());if(!s||Array.isArray(s)||typeof s!=="object")throw Error("JSON inválido.");apply(s);$("status").textContent="Tema importado. Salve para aplicar.";}catch(e){$("status").textContent=e.message;}finally{$("file").value="";}};
+
+// Automatic activation is separate from theme/personal preferences.
+const autoId="seide-auto";
+function site(value){
+  const url=new URL(value.trim());
+  if(!["https:","http:"].includes(url.protocol)||url.username||url.password)throw Error("Informe um endereço HTTP ou HTTPS válido.");
+  return {origin:url.origin,permission:url.protocol+"//"+url.hostname+"/*",match:url.protocol+"//"+url.hostname+"/*generic/gn_editor/*"};
+}
+async function autoState(){
+  const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
+  $("autoOrigin").value=autoOrigin||"";
+  $("autoOrigin").disabled=!!autoOrigin;
+  $("autoEnable").disabled=!!autoOrigin;
+  $("autoDisable").disabled=!autoOrigin;
+  if(autoOrigin){
+    const granted=await chrome.permissions.contains({origins:[site(autoOrigin).permission]});
+    $("autoStatus").textContent=granted?"Ativa para "+autoOrigin+". Reabra uma regra.":"Permissão removida pelo navegador. Desative para autorizar novamente.";
+  }else $("autoStatus").textContent="Desativada. A abertura manual continua disponível.";
+}
+$("autoEnable").onclick=async()=>{
+  let chosen,granted=false;
+  try{
+    chosen=site($("autoOrigin").value);
+    $("autoEnable").disabled=true;
+    // Request only the specific host, in response to this user click.
+    granted=await chrome.permissions.request({origins:[chosen.permission]});
+    if(!granted){$("autoStatus").textContent="Permissão não concedida.";return;}
+    const scripts=await chrome.scripting.getRegisteredContentScripts({ids:[autoId]});
+    if(scripts.length)await chrome.scripting.unregisterContentScripts({ids:[autoId]});
+    await chrome.storage.local.set({autoOrigin:chosen.origin});
+    await chrome.scripting.registerContentScripts([{id:autoId,matches:[chosen.match],js:["auto.js"],runAt:"document_idle",allFrames:false,persistAcrossSessions:true}]);
+    await autoState();
+  }catch{
+    if(granted&&chosen){
+      await chrome.storage.local.remove("autoOrigin");
+      await chrome.permissions.remove({origins:[chosen.permission]});
+    }
+    $("autoStatus").textContent="Não foi possível ativar. Confira o endereço e a permissão.";
+  }finally{
+    const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
+    $("autoEnable").disabled=!!autoOrigin;
+  }
+};
+$("autoDisable").onclick=async()=>{
+  try{
+    const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
+    await chrome.storage.local.remove("autoOrigin");
+    const scripts=await chrome.scripting.getRegisteredContentScripts({ids:[autoId]});
+    if(scripts.length)await chrome.scripting.unregisterContentScripts({ids:[autoId]});
+    if(autoOrigin){
+      const origins=[site(autoOrigin).permission];
+      await chrome.permissions.remove({origins});
+      if(await chrome.permissions.contains({origins}))throw Error("Permissão ainda concedida.");
+    }
+    await autoState();
+  }catch{await autoState().catch(()=>{});$("autoStatus").textContent="A revogação não foi confirmada. Confira o acesso ao site no navegador.";}
+};
+autoState().catch(()=>{$("autoStatus").textContent="Configuração indisponível.";});

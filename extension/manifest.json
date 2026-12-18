@@ -1,13 +1,14 @@
 {
   "manifest_version": 3,
   "name": "SESuite IDE (Alpha)",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "Editor experimental local de fórmulas, sem requisições adicionais.",
   "permissions": [
     "activeTab",
     "scripting",
     "storage"
   ],
+  "optional_host_permissions": ["https://*/*", "http://*/*"],
   "background": {
     "service_worker": "activation.js"
   },

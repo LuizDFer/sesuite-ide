@@ -6,6 +6,7 @@ from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright
 from urllib.parse import urlsplit
 import json
+import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 CODE = "ativ = ATIVIDADE('Identificador')\nRETORNO VERDADEIRO"
@@ -16,6 +17,12 @@ class Handler(BaseHTTPRequestHandler):
         html = '<meta charset="utf-8"><textarea id="txRegra" style="width:90%;height:240px">'+CODE+'</textarea>'
         if path==PREFIX+"real-name.php":
             html = '<meta charset="utf-8"><textarea id="preEditor_tx" style="width:90%;height:240px">'+CODE+'</textarea><textarea id="txformula" hidden></textarea><textarea id="other">untouched</textarea>'
+        if path==PREFIX+"ambiguous-names.php":
+            html = '<textarea id="preEditor_tx">'+CODE+'</textarea><textarea id="txformula">'+CODE+'</textarea>'
+        if path==PREFIX+"frameset-auto.php":
+            html = '<html><frameset rows="70,*"><frame src="/ribbon.php"><frame src="/text-named.php"></frameset></html>'
+        if path=="/text-named.php":
+            html = '<textarea id="preEditor_tx" style="width:90%;height:240px">'+CODE+'</textarea>'
         if path==PREFIX+"frames.php":
             html = '<div id="ribbon">Original ribbon</div><iframe src="/text.php" style="width:90%;height:350px"></iframe>'
         if path==PREFIX+"frameset.php":
@@ -85,6 +92,53 @@ try:
         assert page.locator("#txRegra").input_value()==CODE
         print("PASS actual extension focused manual confirmation, cancellation and return",flush=True)
         assert not errors,errors
+        ctx.close()
+
+    # Simulate an already-approved site on a test-only copy. The real manifest
+    # retains optional site permission; Chromium's permission prompt is not automated.
+    with TemporaryDirectory() as temp, sync_playwright() as p:
+        tmp=Path(temp);extension=tmp/"extension"
+        shutil.copytree(ROOT/"extension",extension)
+        manifest=extension/"manifest.json"
+        m=json.loads(manifest.read_text());m["host_permissions"]=["http://127.0.0.1/*"]
+        manifest.write_text(json.dumps(m))
+        ctx=p.chromium.launch_persistent_context(str(tmp/"profile"),channel="chromium",headless=True,args=["--no-sandbox",f"--disable-extensions-except={extension}",f"--load-extension={extension}"])
+        worker=ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+        ident=worker.url.split("/")[2]
+        page=ctx.pages[0];options=ctx.new_page()
+        options.goto("chrome-extension://"+ident+"/options.html")
+        options.locator("#autoStatus").wait_for()
+        options.locator("#autoOrigin").fill(base)
+        options.locator("#autoEnable").click()
+        options.wait_for_function("document.querySelector('#autoStatus').textContent.startsWith('Ativa para ')")
+        assert worker.evaluate("async()=> (await chrome.scripting.getRegisteredContentScripts({ids:['seide-auto']})).length")==1
+        page.bring_to_front()
+        for case in ("real-name.php","frameset-auto.php"):
+            page.goto(base+PREFIX+case+"?classname=formeditor")
+            page.locator(".cm-content").wait_for(timeout=8000)
+            assert page.locator(".seide-cover").count()==1
+            # Return to the original, without automatically reopening the overlay.
+            page.locator(".cm-content").press("Control+End")
+            page.locator(".cm-content").press("Control+k")
+            page.get_by_role("searchbox").fill("Voltar ao original")
+            page.get_by_role("searchbox").press("Enter")
+            page.locator(".cm-content").wait_for(state="detached",timeout=8000)
+            page.wait_for_timeout(400)
+            assert page.locator(".seide-cover").count()==0
+            print("PASS auto activation and manual return "+case,flush=True)
+        for address in ("/ambiguous",PREFIX+"real-name.php?classname=other",PREFIX+"editor.php?classname=formeditor",PREFIX+"ambiguous-names.php?classname=formeditor"):
+            page.goto(base+address)
+            page.wait_for_timeout(400)
+            assert page.locator(".seide-cover").count()==0,address
+        print("PASS auto leaves unknown and ambiguous windows untouched",flush=True)
+        options.bring_to_front()
+        options.locator("#autoDisable").click()
+        options.wait_for_function("document.querySelector('#autoDisable').disabled")
+        assert worker.evaluate("async()=> (await chrome.scripting.getRegisteredContentScripts({ids:['seide-auto']})).length")==0
+        page.goto(base+PREFIX+"real-name.php?classname=formeditor")
+        page.wait_for_timeout(400)
+        assert page.locator(".seide-cover").count()==0
+        print("PASS auto disable unregisters script and restores manual-only mode",flush=True)
         ctx.close()
 finally:
     server.shutdown()

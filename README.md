@@ -1,6 +1,10 @@
-# SESuite IDE — 0.5.4 alpha
+# SESuite IDE — 0.5.5 alpha
 
 Terceiro incremento experimental: atalhos e edição no padrão VS Code para Windows. **O laboratório é local, mas a extensão não está homologada no SESuite real. Não substituir a Smart Tools 0.3 em produção.**
+
+## Abertura automática opcional (0.5.5)
+
+Nas opções da extensão, informe o endereço do SESuite e clique em **Autorizar e ativar**. O navegador pede acesso persistente apenas ao host escolhido; ele pode tecnicamente permitir acesso às páginas desse host, mas o script registrado roda somente nos caminhos do editor clássico, em janelas de regra com `classname=formeditor`. Reabra a regra. A IDE abre uma vez após o carregamento, se identificar um único editor com nome conhecido (`preEditor_tx`, `formula` ou `txformula`). Casos ambíguos ou outros layouts continuam no modo manual. Retornar ao original não reabre a IDE até uma nova navegação. Para desativar, use **Desativar e remover acesso** nas opções. Nenhuma permissão de site é concedida na instalação; nenhuma requisição ao servidor é adicionada. O modo automático precisa de homologação no SESuite real.
 
 ## Ações editáveis (0.5.4)
 
@@ -89,12 +93,12 @@ A validação da versão atual está em Actions. Testar manualmente no laborató
 - As assinaturas foram inferidas das referências públicas do MCP, e o laboratório verificou a edição e a integridade textual; as variações no SESuite instalado ainda exigem homologação.
 
 ## Extensão (somente ambiente de homologação autorizado)
-Em Edge/Chrome, carregue a pasta `extension` como extensão sem pacote. Abra a regra clássica, clique no ícone uma vez. O modo experimental seleciona um textarea inequívoco em contexto reconhecido `formeditor`. Para um layout desconhecido, clique no textarea e confirme a seleção manual. Sem identificação ou confirmação, nada é substituído. Clique novamente ou use Arquivo → Voltar ao original para sincronizar o textarea e restaurar o editor; revise manualmente o conteúdo no original e use o salvamento original. Não se pressupõe que atualizar um textarea basta para compilar/salvar o estado interno, por isso salvar/validar/diálogos pelo IDE permanecem desativados em ambiente real até o adaptador ser homologado. Se a sincronização falhar, a IDE permanece aberta e o texto pode ser selecionado e copiado. Não há garantia de recuperação após encerramento forçado do navegador.
+Em Edge/Chrome, carregue a pasta `extension` como extensão sem pacote. Abra a regra clássica, clique no ícone uma vez (ou configure a abertura automática opcional acima). O modo experimental seleciona um textarea inequívoco em contexto reconhecido `formeditor`. Para um layout desconhecido, clique no textarea e confirme a seleção manual. Sem identificação ou confirmação, nada é substituído. Clique novamente ou use Arquivo → Voltar ao original para sincronizar o textarea e restaurar o editor; revise manualmente o conteúdo no original e use o salvamento original. Não se pressupõe que atualizar um textarea basta para compilar/salvar o estado interno, por isso salvar/validar/diálogos pelo IDE permanecem desativados em ambiente real até o adaptador ser homologado. Se a sincronização falhar, a IDE permanece aberta e o texto pode ser selecionado e copiado. Não há garantia de recuperação após encerramento forçado do navegador.
 
-A instalação usa activeTab, scripting e storage (preferências); não solicita permissão global de host. A captura experimental procura somente `cafeItems` já carregado na mesma origem e revisão. Ela pode obter fieldsets/ids gráficos, mas **não inventa tabela, coluna ou associação desconhecida**. Não executa fetch, exportação via servidor nem repetição; `show` recusa catálogo incompleto. Nenhum token, cookie, código ou formulário é enviado para fora/persistido pela extensão. As chamadas originais do SESuite podem continuar acontecendo quando o usuário usa a interface nativa. Não usar em produção sem permissão da TI e validação em uma regra descartável de homologação.
+A instalação usa activeTab, scripting e storage (preferências); não solicita permissão obrigatória de host; abertura automática pede acesso opcional ao host específico escolhido. A captura experimental procura somente `cafeItems` já carregado na mesma origem e revisão. Ela pode obter fieldsets/ids gráficos, mas **não inventa tabela, coluna ou associação desconhecida**. Não executa fetch, exportação via servidor nem repetição; `show` recusa catálogo incompleto. Nenhum token, cookie, código ou formulário é enviado para fora/persistido pela extensão. As chamadas originais do SESuite podem continuar acontecendo quando o usuário usa a interface nativa. Não usar em produção sem permissão da TI e validação em uma regra descartável de homologação.
 
 ## Desenvolvimento
-- `extension/`: 9 arquivos de implementação/configuração + licenças de dependências. Somente esta pasta é carregada pelo navegador.
+- `extension/`: 10 arquivos de implementação/configuração + licenças de dependências. Somente esta pasta é carregada pelo navegador.
 - `src/codemirror.js`: entrada para gerar a biblioteca local; bundle pronto já incluído.
 - `tests/`: simulador e testes. Sem material corporativo.
 - `npm ci && npm run build && npm test`: reproduzir bundle/testes Node. Para teste browser, instalar Playwright Python com Chromium e rodar `python tests/test_browser.py`. Usar CHROMIUM_BIN para indicar navegador disponível. Sem dependências de execução remotas na extensão.
@@ -104,7 +108,7 @@ A instalação usa activeTab, scripting e storage (preferências); não solicita
 - Bridge com estado único ativo, comparação do conteúdo antes de operações nativas, bloqueio de concorrência e retorno explícito.
 - `hide`/`disable`: todos os fieldsets confirmados, ações concatenadas com E. `show`: blocos SE separados, sem SENAO, NULO nem x=0; obrigatório confirmado (fgrequired=1), preferência por campo sobre lista, associação por geometria estrita, lista apenas com relacionamento e coluna exibida conhecidos. Sem garantia de que a obrigatoriedade está vigente em todas as atividades; campo automático não inferido. Incompletude bloqueia todo o snippet.
 - Sem snippet `load`: regra ainda será refinada em conjunto.
-- Temas importáveis/exportáveis por JSON, numeração/inline/snippets configuráveis. Remapeamento de atalhos, catálogo completo de funções da ribbon, ativação automática, adaptação responsiva e integração nativa real ainda não implementados.
+- Temas importáveis/exportáveis por JSON, numeração/inline/snippets configuráveis. Remapeamento de atalhos, catálogo completo de funções da ribbon, adaptação responsiva e integração nativa real ainda não implementados.
 
 ## Referências técnicas
 - https://github.com/brayanspagnol/sesuite-mcp/blob/main/docs/REGRAS.md — assinaturas de funções, parâmetros de lista e sintaxe. O projeto documenta exigência de SENAO e RETORNO em seu ambiente; o padrão sem SENAO é a preferência e experiência do usuário e precisa de confirmação do compilador na instalação real. Snippets são fragmentos (não inserem RETORNO).

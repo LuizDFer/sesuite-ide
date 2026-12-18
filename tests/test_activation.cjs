@@ -1,17 +1,19 @@
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
 const script=fs.readFileSync(require.resolve("../extension/activation.js"),"utf8");
-function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false}={}){
- let callback,calls=[],titles=[],badges=[];
- const chrome={action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{}})}},scripting:{executeScript:async x=>{
+function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin=""}={}){
+ let callback,message,calls=[],titles=[],badges=[];
+ const chrome={runtime:{id:"test-extension",onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{},autoOrigin})}},scripting:{executeScript:async x=>{
    calls.push(x);
    if(x.target.allFrames&&failAllFrames)throw Error("Cannot access an iframe");
    if(x.func?.name==="probe")return frames;
    if(x.world==="MAIN"&&failCatalogue)throw Error("Catalogue unavailable");
    return [{result:x.func?.toString().includes("window.confirm")?confirm:true}];
  }}};
- const ctx=vm.createContext({chrome,Set,Error,String,console});
+ const ctx=vm.createContext({chrome,Set,Error,String,console,URL});
  vm.runInContext(script,ctx);
- return {click:()=>callback({id:10}),calls,titles,badges,probe:vm.runInContext("probe.toString()",ctx)};
+ return {click:()=>callback({id:10}),auto:(address,frameId=0,id="test-extension")=>new Promise(resolve=>{
+   if(!message({type:"seide:auto"},{url:address,frameId,id,tab:{id:10}},resolve))resolve();
+ }),calls,titles,badges,probe:vm.runInContext("probe.toString()",ctx)};
 }
 function fixture(url,inputs=[],parent=null){
  const doc={querySelector:()=>null,querySelectorAll:()=>inputs,activeElement:null};
@@ -25,16 +27,16 @@ function fixture(url,inputs=[],parent=null){
  return f;
 }
 const url="https://example.test/se/generic/gn_editor/1.0/editor.php?classname=formeditor&oidrevisionform=r";
-function detect(f,children=false){
+function detect(f,children=false,automatic=false){
  const p=setup([]);
  const ctx=vm.createContext({window:f,URL});
- const result=vm.runInContext("("+p.probe+")("+children+")",ctx);
+ const result=vm.runInContext("("+p.probe+")("+children+","+automatic+")",ctx);
  return {result,source:ctx.__seideSource};
 }
-test("only activeTab, scripting and storage; keyboard activation without new host permissions",()=>{
+test("site access is optional, with no mandatory hosts or static scripts",()=>{
  const m=JSON.parse(fs.readFileSync(require.resolve("../extension/manifest.json"),"utf8"));
  assert.deepEqual(m.permissions,["activeTab","scripting","storage"]);
- assert.equal(m.host_permissions,undefined);assert.equal(m.optional_host_permissions,undefined);assert.equal(m.content_scripts,undefined);
+ assert.equal(m.host_permissions,undefined);assert.deepEqual(m.optional_host_permissions,["https://*/*","http://*/*"]);assert.equal(m.content_scripts,undefined);
  assert.ok(m.commands._execute_action);
 });
 test("known editor accepts original named field with other textareas",()=>{
@@ -80,6 +82,33 @@ test("unrelated inaccessible iframe is skipped in recursive fallback",()=>{
  const top=fixture(url),el={id:"unknown"},child=fixture("about:blank",[el],top);
  top.frames.unshift({get document(){throw Error("cross-origin")}});
  assert.equal(detect(top,true).source,el);
+});
+test("automatic opening requires exact known address, stored origin, top frame and one named editor",async()=>{
+ const good=[{frameId:4,result:{kind:"named",rev:"r"}}];
+ const origin="https://example.test";
+ for(const [address,frame,id,allowed] of [
+   [url,0,"test-extension",true],
+   [url.replace("formeditor","other"),0,"test-extension",false],
+   [origin+"/other",0,"test-extension",false],
+   [url.replace("example.test","else.test"),0,"test-extension",false],
+   [url,1,"test-extension",false],[url,0,"untrusted",false]
+ ]){
+  const p=setup(good,{autoOrigin:origin});await p.auto(address,frame,id);
+  assert.equal(p.calls.some(x=>x.files),allowed);
+ }
+ const off=setup(good);await off.auto(url);assert.equal(off.calls.length,0);
+ for(const frames of [[{frameId:0,result:{kind:"manual"}}],[{frameId:0,result:{kind:"unique"}}],[{frameId:0,result:{mounted:true}}],[...good,{frameId:1,result:{kind:"named"}}],[...good,{frameId:1,result:{ambiguous:true}}]]){
+  const p=setup(frames,{autoOrigin:origin});await p.auto(url);
+  assert.equal(p.calls.length,1);assert.ok(!p.calls.some(x=>x.files));
+ }
+ const fail=setup(good,{autoOrigin:origin,failAllFrames:true});await fail.auto(url);assert.equal(fail.calls.length,1);
+});
+test("automatic probe refuses unnamed or duplicate named textareas",()=>{
+ const el={id:"preEditor_tx"};
+ assert.equal(detect(fixture(url,[el]),false,true).source,el);
+ assert.equal(detect(fixture(url,[{id:"other"}]),false,true).source,undefined);
+ const ambiguous=detect(fixture(url,[{id:"preEditor_tx"},{id:"txformula"}]),false,true);
+ assert.equal(ambiguous.source,undefined);assert.equal(ambiguous.result.ambiguous,true);
 });
 test("unknown and ambiguous frames are not injected",async()=>{
  for(const frames of [[],[{frameId:1,result:{kind:"unique",rev:"r"}},{frameId:2,result:{kind:"unique",rev:"r"}}]]){

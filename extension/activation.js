@@ -1,7 +1,8 @@
 const files=["bridge.js","snippets.js","language.js","codemirror.js","editor.js"];
 const busy=new Set();
 // Local detection only. Keep the selected element in the isolated world.
-function probe(scanChildren=false){
+function probe(scanChildren=false,automatic=false,address=""){
+  if(automatic&&address){try{if(window.top.location.href!==address)return {};}catch{return {};}}
   if(globalThis.SEIDE?.instance)return {mounted:true};
   delete globalThis.__seideSource;
   const candidates=[], queue=[window], seen=new Set();
@@ -9,7 +10,7 @@ function probe(scanChildren=false){
   const visible=el=>el.getClientRects().length>0&&el.ownerDocument.defaultView.getComputedStyle(el).visibility==="visible";
   const eligible=el=>!el.disabled&&!el.readOnly&&visible(el)&&!el.closest(".monaco-editor,.CodeMirror,.cm-editor,.ace_editor");
   const named=el=>/^(formula|txformula|preEditor_tx)$/i.test(el.id)||/^(formula|txformula|preEditor_tx)$/i.test(el.name);
-  let recognized=false, count=0;
+  let recognized=false, count=0, ambiguous=false;
   while(queue.length&&seen.size<80){
     const frame=queue.shift();if(seen.has(frame))continue;seen.add(frame);
     try{
@@ -31,6 +32,7 @@ function probe(scanChildren=false){
       if(!shown)continue;
       const all=[...doc.querySelectorAll("textarea")].filter(eligible), exact=all.filter(named);
       recognized=recognized||known;count+=all.length;
+      if(known&&exact.length>1)ambiguous=true;
       const focusedSource=focused&&all.includes(doc.activeElement)?doc.activeElement:null;
       const source=known?(exact.length===1?exact[0]:!exact.length&&all.length===1?all[0]:null):null;
       if(source)candidates.push({source,kind:exact.length===1?"named":"unique",rev,focused:source===focusedSource});
@@ -38,6 +40,7 @@ function probe(scanChildren=false){
     }catch{} // An inaccessible frame is not a candidate.
   }
   const known=candidates.filter(x=>x.kind!=="manual");
+  if(automatic&&(ambiguous||known.length!==1||known[0].kind!=="named"))return {recognized,count,ambiguous:ambiguous||known.length>1};
   const focus=candidates.filter(x=>x.focused);
   const selected=known.length===1?known[0]:!known.length&&candidates.length===1?candidates[0]:focus.length===1?{...focus[0],kind:"manual",rev:""}:null;
   if(!selected)return {recognized,count,ambiguous:known.length>1||candidates.length>1};
@@ -51,19 +54,21 @@ async function badge(tabId,text,title,color="#526176"){
   await chrome.action.setTitle({tabId,title});
 }
 
-chrome.action.onClicked.addListener(async tab=>{
+async function activate(tab,automatic=false,address=""){
   if(!tab.id||busy.has(tab.id))return;
   busy.add(tab.id);
   try{
-    await badge(tab.id,"...","SESuite IDE: procurando a regra.");
+    if(!automatic)await badge(tab.id,"...","SESuite IDE: procurando a regra.");
     let frames;
     try{
-      frames=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:probe});
+      frames=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:probe,args:[false,automatic,address]});
     }catch{
+      if(automatic)return; // Do not guess if the complete window cannot be inspected.
       // Chrome can reject allFrames if one unrelated iframe is inaccessible.
       frames=await chrome.scripting.executeScript({target:{tabId:tab.id},func:probe,args:[true]});
     }
     const mounted=frames.filter(f=>f.result?.mounted);
+    if(automatic&&mounted.length)return;
     if(mounted.length===1){
       const [{result}]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[mounted[0].frameId]},func:async()=>{
         await globalThis.SEIDE.instance.run("return");
@@ -74,6 +79,7 @@ chrome.action.onClicked.addListener(async tab=>{
     }
     const known=frames.filter(f=>["named","unique"].includes(f.result?.kind));
     const manual=frames.filter(f=>f.result?.kind==="manual");
+    if(automatic&&(known.length!==1||known[0].result.kind!=="named"||frames.some(f=>f.result?.ambiguous)))return;
     let matches=known.length?known:manual;
     if(matches.length>1){
       const focused=matches.filter(f=>f.result?.focused);
@@ -183,4 +189,21 @@ chrome.action.onClicked.addListener(async tab=>{
     console.warn("[SESuite IDE] Falha na abertura:",e?.name||"Error");
   }
   finally{busy.delete(tab.id);}
+}
+chrome.action.onClicked.addListener(tab=>activate(tab));
+
+function autoWindow(address,origin){
+  try{
+    const url=new URL(address);
+    return url.origin===origin&&/\/generic\/gn_editor(?:\/|$)/i.test(url.pathname)&&
+      [...url.searchParams].some(([k,v])=>k.toLowerCase()==="classname"&&v.toLowerCase()==="formeditor");
+  }catch{return false;}
+}
+chrome.runtime.onMessage.addListener((message,sender,respond)=>{
+  if(message?.type!=="seide:auto"||sender.frameId!==0||!sender.tab?.id||sender.id!==chrome.runtime.id)return;
+  (async()=>{
+    const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
+    if(autoOrigin&&autoWindow(sender.url,autoOrigin))await activate(sender.tab,true,sender.url);
+  })().then(()=>respond({ok:true}),()=>respond({ok:false}));
+  return true;
 });
