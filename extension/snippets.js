@@ -88,6 +88,44 @@
     for(const chunk of chunks){raw.set(chunk,offset);offset+=chunk.length;}
     return normalizeProcess(decodeProcx(raw),revision);
   }
+  async function decodeSeform(buffer) {
+    const bytes=new Uint8Array(buffer), dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    const limit=32*1024*1024;
+    if(bytes.length<22||bytes.length>limit)throw new Error("Arquivo ZIP vazio ou maior que 32 MiB.");
+    let end=-1;
+    for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65557);i--)
+      if(dv.getUint32(i,true)===0x06054b50 && i+22+dv.getUint16(i+20,true)===bytes.length){end=i;break;}
+    if(end<0||dv.getUint16(end+4,true)||dv.getUint16(end+6,true)||dv.getUint16(end+8,true)!==1||dv.getUint16(end+10,true)!==1)
+      throw new Error("ZIP deve conter um único arquivo e não usar múltiplos discos.");
+    const cd=dv.getUint32(end+16,true), cdSize=dv.getUint32(end+12,true);
+    if(cd+cdSize!==end||cd+46>end||dv.getUint32(cd,true)!==0x02014b50)throw new Error("Diretório ZIP inválido.");
+    const flags=dv.getUint16(cd+8,true), method=dv.getUint16(cd+10,true);
+    const size=dv.getUint32(cd+20,true), plain=dv.getUint32(cd+24,true), local=dv.getUint32(cd+42,true);
+    if((flags&1)||plain>limit||size>limit||![0,8].includes(method))throw new Error("ZIP criptografado, grande ou compressão não suportada.");
+    if(local+30>cd||dv.getUint32(local,true)!==0x04034b50)throw new Error("Cabeçalho ZIP inválido.");
+    const start=local+30+dv.getUint16(local+26,true)+dv.getUint16(local+28,true);
+    if(start+size>cd)throw new Error("Dados ZIP truncados.");
+    let raw=bytes.slice(start,start+size);
+    if(method===8) {
+      const reader=new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+      const chunks=[];let total=0;
+      try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.length;if(total>limit||total>plain)throw new Error("Limite de descompressão excedido.");chunks.push(value);}}
+      finally{await reader.cancel().catch(()=>{});}
+      raw=new Uint8Array(total);let offset=0;for(const chunk of chunks){raw.set(chunk,offset);offset+=chunk.length;}
+    }
+    if(raw.length!==plain)throw new Error("Tamanho ZIP divergente.");
+    const encoded=new TextDecoder("utf-8",{fatal:true}).decode(raw).trim();
+    const decoded=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+    return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(decoded));
+  }
+  async function readFormFile(file,revision){
+    if(!revision)throw Error("A revisão do editor não foi identificada.");
+    if(!file||file.size>32*1024*1024)throw Error("SEFORM inválido ou maior que 32 MiB.");
+    const doc=await decodeSeform(await file.arrayBuffer());
+    const catalog=normalize(doc?.form,revision);
+    if(!catalog.table)throw Error("SEFORM sem tabela identificada.");
+    return catalog;
+  }
   function pair(id, action) {
     const group = action==="hide" ? "Desabilitar,Não requerido,Ocultar,Recarregar" : "Desabilitar,Não requerido,Exibir,Recarregar";
     const graphic = action==="hide" ? "Ocultar,Desabilitar" : "Exibir,Desabilitar";
@@ -108,8 +146,9 @@
   }
   function generate(cat, cmd) {
     if(!["hide","show","disable"].includes(cmd)) throw new Error("Snippet não disponível.");
-    if(!cat?.groups?.length) throw new Error("Nenhum fieldset confirmado.");
+    if(!cat?.groups?.length) throw new Error("Nenhum fieldset confirmado. Ctrl+K > Carregar contexto do formulário (SEFORM).");
     if(cmd!=="show")return cat.groups.map(g=>pair(g.id,cmd)).join("\n");
+    if(!cat.table||!cat.fields?.length)throw Error("Metadados de tabela/campos ausentes. Ctrl+K > Carregar contexto do formulário (SEFORM).");
     const missing=[], lines=[];
     for(const g of cat.groups){
       const f=candidate(cat,g);
@@ -123,6 +162,6 @@
     if(missing.length)throw new Error("Sem campo obrigatório associado: "+missing.join(", ")+". Nada foi inserido.");
     return lines.join("\n\n");
   }
-  root.SESnippets={normalize,normalizeProcess,decodeProcx,readProcessFile,generate,pair,candidate};
+  root.SESnippets={normalize,normalizeProcess,decodeProcx,readProcessFile,decodeSeform,readFormFile,generate,pair,candidate};
   if(typeof module!=="undefined")module.exports=root.SESnippets;
 })(globalThis);

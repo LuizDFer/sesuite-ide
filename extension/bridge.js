@@ -54,6 +54,31 @@
     const candidates=named.length?named:nodes;
     return candidates.length===1?candidates[0]:null;
   }
+  // Restrict the cover to the rule window, never the enclosing application.
+  function editorSurface(source) {
+    let doc=source.ownerDocument, current=doc.defaultView;
+    for(let depth=0;depth<15;depth++){
+      try{
+        if(!current||current===current.parent)break;
+        const parent=current.parent, url=new URL(parent.location.href);
+        if(!/\/generic\/gn_editor(?:\/|$)/i.test(url.pathname))break;
+        doc=parent.document;current=parent;
+      }catch{break;}
+    }
+    return doc;
+  }
+  function coverEditor(shell, doc) {
+    const frame=doc.createElement("dialog");
+    frame.className="seide-cover";
+    frame.setAttribute("aria-label","SESuite IDE");
+    for(const [key,value] of Object.entries({position:"fixed",inset:"0",width:"100vw",height:"100vh","max-width":"none","max-height":"none",margin:"0",padding:"0",border:"0",background:"transparent",overflow:"hidden"}))
+      frame.style.setProperty(key,value,"important");
+    frame.addEventListener("cancel",event=>event.preventDefault());
+    frame.append(shell);
+    (doc.body?.tagName==="BODY"?doc.body:doc.documentElement).append(frame);
+    try{frame.showModal();}catch(e){frame.remove();throw e;}
+    return ()=>{frame.close();frame.remove();};
+  }
   function nativeTextarea(source) {
     const check = () => {
       if (!source.isConnected || !source.ownerDocument.defaultView || source.disabled || source.readOnly) throw new Error("Editor original indisponível.");
@@ -72,7 +97,7 @@
       async return() { check(); return {ok:true}; }
     };
   }
-  const api = {Bridge, findSource, nativeTextarea};
+  const api = {Bridge, findSource, nativeTextarea, editorSurface, coverEditor};
   root.SEBridge = api;
   if (typeof module !== "undefined") module.exports = api;
 })(globalThis);

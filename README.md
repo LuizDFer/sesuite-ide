@@ -1,6 +1,14 @@
-# SESuite IDE — 0.5.2 alpha
+# SESuite IDE — 0.5.3 alpha
 
 Terceiro incremento experimental: atalhos e edição no padrão VS Code para Windows. **O laboratório é local, mas a extensão não está homologada no SESuite real. Não substituir a Smart Tools 0.3 em produção.**
+
+## Janela da regra e contexto do formulário (0.5.3)
+
+A extensão tenta ocupar a janela de regras inteira, incluindo a ribbon situada em um frame irmão, sem retirar nem modificar os comandos originais. Ao voltar ao original, o overlay é removido. O limite é o ancestral de mesma origem com caminho `generic/gn_editor`; a aplicação principal não é coberta por heurística.
+
+`show` exige uma tabela, campos obrigatórios, vínculos de coluna e geometria confirmados. Além do designer parcial, a extensão aceita uma estrutura SEFORM completa já carregada e associada exatamente à revisão. Se não existir, use **Ctrl+K → Carregar contexto do formulário (SEFORM)** com um arquivo local autorizado. A leitura é local, não envia dados nem realiza exportações ou outras requisições. Sem metadados suficientes ou revisão confirmada, a geração continua bloqueada.
+
+Os diálogos de funções nativos ainda não foram conectados (selecione uma função e Enter para consultar o aviso, ou volte ao editor original). Não simulamos o acionamento de um método desconhecido. A edição com diálogos simulados no laboratório não demonstra integração nativa.
 
 ## Identificador do editor clássico (0.5.2)
 

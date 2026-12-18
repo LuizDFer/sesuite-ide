@@ -95,9 +95,9 @@ chrome.action.onClicked.addListener(async tab=>{
     let loaded=null;
     if(chosen.rev)try{
     [{result:loaded}]=await chrome.scripting.executeScript({target,world:"MAIN",func:rev=>{
-      const queue=[window,window.top,window.opener],seen=new Set(),matches=[],processes=[];
+      const queue=[window,window.top,window.opener],seen=new Set(),matches=[],processes=[],forms=[];
       const own=(o,k)=>Object.getOwnPropertyDescriptor(o,k)?.value;
-      const keys=["oid","idstruct","nmlabel","fgtype","fgrequired","fghidden","vlposx","vlposy","vlwidth","vlheight"];
+      const keys=["oid","idstruct","nmlabel","fgtype","fgrequired","fghidden","vlposx","vlposy","vlwidth","vlheight","oidattributemodel","oidreference","oidattmodeltoview"];
       while(queue.length&&seen.size<60){
         const f=queue.shift();if(!f||seen.has(f))continue;seen.add(f);
         try{
@@ -114,6 +114,19 @@ chrome.action.onClicked.addListener(async tab=>{
           // Only known export-schema structures already present in the same-origin modeler.
           // No arbitrary global search; require the exact form revision association.
           const data=own(f,"data"),pack=own(data||{},"PROCESS");
+          // Only a loaded object matching the documented SEFORM schema and exact revision.
+          if(found===rev){
+            const form=own(data||{},"form")||own(f,"form");
+            const values=obj=>Object.values(obj||{});
+            const versions=values(form?.formData);
+            if(versions.length===1&&String(versions[0]?.oid)===rev&&form?.oidentity&&form?.entityList?.[form.oidentity]?.idname&&form?.itemList&&form?.AttListData){
+              const take=(o,ks)=>Object.fromEntries(ks.filter(k=>["string","number"].includes(typeof o?.[k])).map(k=>[k,String(o[k]).slice(0,256)]));
+              const project=(o,ks)=>Object.fromEntries(Object.entries(o||{}).map(([k,v])=>[k,take(v,ks)]));
+              if([form.itemList,form.AttListData,form.referenceList||{}].every(x=>Object.keys(x).length<=10000)){
+                forms.push({formData:{[rev]:{oid:rev}},oidentity:String(form.oidentity),entityList:{[form.oidentity]:take(form.entityList[form.oidentity],["idname"])},itemList:project(form.itemList,keys),AttListData:project(form.AttListData,["oidattrmodel","idname"]),referenceList:project(form.referenceList,["oid","idname"])});
+              }
+            }
+          }
           const direct=own(f,"processData")?{processData:own(f,"processData"),itemList:own(f,"itemList"),activityList:own(f,"activityList"),formAssocList:own(f,"formAssocList")}:null;
           const candidates=Array.isArray(pack)&&pack.length<=100?pack:direct?[direct]:[];
           for(const p of candidates){
@@ -134,7 +147,7 @@ chrome.action.onClicked.addListener(async tab=>{
           queue.push(f.parent,f.opener);for(let j=0;j<Math.min(f.frames.length,30);j++)queue.push(f.frames[j]);
         }catch{}
       }
-      return {designer:matches.length===1?matches[0]:null,processes:processes.length===1?processes:[]};
+      return {designer:matches.length===1?matches[0]:null,form:forms.length===1?forms[0]:null,processes:processes.length===1?processes:[]};
     },args:[chosen.rev]});
     }catch{} // An unavailable catalogue must not prevent text editing.
     await chrome.scripting.executeScript({target,files});
@@ -151,10 +164,11 @@ chrome.action.onClicked.addListener(async tab=>{
           catalog=globalThis.SESnippets.normalize({formData:{[rev]:{oid:rev}},itemList:Object.fromEntries(designer.map(x=>[x.oid,x]))},rev);
         }catch{}
       }
+      if(loaded?.form){try{catalog=globalThis.SESnippets.normalize(loaded.form,rev);}catch{}}
       if(loaded?.processes?.length){try{catalog={...(catalog||{}),revision:rev,...globalThis.SESnippets.normalizeProcess({data:{PROCESS:loaded.processes}},rev)};}catch{}}
       const existing=new Set(document.querySelectorAll(".seide"));
       try{
-        const instance=globalThis.SEIDE.mount(source,{settings,catalog,formRevision:rev});
+        const instance=globalThis.SEIDE.mount(source,{settings,catalog,formRevision:rev,fullWindow:true});
         return !!instance?.view?.dom?.isConnected;
       }catch(e){
         for(const shell of document.querySelectorAll(".seide"))if(!existing.has(shell))shell.remove();

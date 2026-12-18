@@ -257,6 +257,20 @@ with sync_playwright() as p:
     assert ghost.inner_text()=="onfeccao'"
     press("ArrowRight");assert source().endswith("SE(ativ = 'Confeccao')")
     ok("local PROCX import, matching revision, no request")
+    # Local SEFORM file uses the documented ZIP + base64 JSON format.
+    import io,zipfile,base64
+    raw=json.dumps({"form":page.evaluate("lab.form")},ensure_ascii=False).encode()
+    buf=io.BytesIO()
+    with zipfile.ZipFile(buf,"w",zipfile.ZIP_DEFLATED) as z:z.writestr("fixture.txt",base64.b64encode(raw))
+    page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,formRevision:'rev'})")
+    set_text("show");press("Tab");assert "Nenhum fieldset" in page.locator(".error").inner_text()
+    press("Control+k");page.get_by_role("searchbox").fill("Carregar contexto do formulário")
+    with page.expect_file_chooser() as choose_form:press("Enter")
+    choose_form.value.set_files({"name":"lab.seform","mimeType":"application/octet-stream","buffer":buf.getvalue()})
+    page.wait_for_function("document.querySelector('.seide').shadowRoot.querySelector('.error').hidden")
+    set_text("show");press("Tab");assert "fdComplemento = VALORCAMPO('solicitacao';'dataValidacao')" in source()
+    ok("SEFORM import enables conditional show locally without additional requests")
+
     page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog,settings:{menu:false}})")
     assert not page.locator(".workspace header").is_visible()
     press("Control+k");assert page.get_by_role("searchbox").is_visible();press("Escape")

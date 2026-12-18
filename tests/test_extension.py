@@ -17,7 +17,14 @@ class Handler(BaseHTTPRequestHandler):
         if path==PREFIX+"real-name.php":
             html = '<meta charset="utf-8"><textarea id="preEditor_tx" style="width:90%;height:240px">'+CODE+'</textarea><textarea id="txformula" hidden></textarea><textarea id="other">untouched</textarea>'
         if path==PREFIX+"frames.php":
-            html = '<iframe src="/text.php" style="width:90%;height:350px"></iframe>'
+            html = '<div id="ribbon">Original ribbon</div><iframe src="/text.php" style="width:90%;height:350px"></iframe>'
+        if path==PREFIX+"frameset.php":
+            html = '<html><frameset rows="70,*"><frame src="/ribbon.php"><frame src="/text.php"></frameset></html>'
+        if path=="/ribbon.php":
+            html = '<button id="ribbon">Original ribbon</button>'
+        if path==PREFIX+"form-data.php":
+            form = {"formData":{"r":{"oid":"r"}},"oidentity":"e","entityList":{"e":{"idname":"t"}},"AttListData":{"a":{"oidattrmodel":"a","idname":"executor"}},"itemList":{"g":{"idstruct":"fdA","fgtype":"7","vlposx":0,"vlposy":0,"vlwidth":300,"vlheight":200},"f":{"idstruct":"iptA","fgtype":"3","fgrequired":"1","oidattributemodel":"a","vlposx":10,"vlposy":10,"vlwidth":50,"vlheight":20}}}
+            html += '<script>window.data='+json.dumps({"form":form})+'</script>' 
         if path=="/ambiguous":
             html += '<textarea id="another"></textarea>'
         if path=="/favicon.ico":
@@ -46,18 +53,27 @@ try:
             cdp.send("Extensions.triggerAction",{"id":ident,"targetId":target})
         def badge():
             return worker.evaluate("async()=>{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});return chrome.action.getBadgeText({tabId:tab.id})}")
-        for case in ("editor.php","frames.php","real-name.php"):
-            frame_case=case=="frames.php"
-            page.goto(base+PREFIX+case+"?classname=formeditor")
-            frame=page.frames[1] if frame_case else page.main_frame
+        for case in ("editor.php","frames.php","frameset.php","real-name.php","form-data.php"):
+            frame_case=case in ("frames.php","frameset.php")
+            page.goto(base+PREFIX+case+"?classname=formeditor"+("&oidrevisionform=r" if case=="form-data.php" else ""))
+            frame=page.frames[-1] if frame_case else page.main_frame
             field=frame.locator("#preEditor_tx" if case=="real-name.php" else "#txRegra");field.click()
             activate()
-            frame.locator(".cm-content").wait_for(timeout=8000)
+            page.locator(".cm-content").wait_for(timeout=8000)
+            assert page.locator(".seide-cover").is_visible()
+            assert page.evaluate("document.elementFromPoint(5,5).closest('.seide-cover')!==null")
             assert field.input_value()==CODE
-            text=frame.locator(".cm-content");text.press("Control+End");text.press("End");text.press("Enter");page.keyboard.insert_text("x = 7")
+            text=page.locator(".cm-content");text.press("Control+End");text.press("End");text.press("Enter");page.keyboard.insert_text("x = 7")
+            if case=="form-data.php":
+                text.press("Control+a");page.keyboard.insert_text("show");text.press("Tab")
+                assert "fdA = VALORCAMPO('t';'executor')" in text.inner_text()
+                text.press("Control+a");page.keyboard.insert_text(CODE+"\nx = 7")
             activate()
             text.wait_for(state="detached",timeout=8000)
+            assert page.locator(".seide-cover").count()==0
             assert field.input_value()==CODE+"\nx = 7",repr(field.input_value())
+            if case=="frames.php":assert page.locator("#ribbon").is_visible()
+            if case=="frameset.php":assert page.frames[1].locator("#ribbon").is_visible()
             if case=="real-name.php":assert frame.locator("#other").input_value()=="untouched"
             print("PASS actual extension "+case+" and exact return",flush=True)
         page.goto(base+"/ambiguous");page.locator("#txRegra").click()
