@@ -163,8 +163,10 @@ with sync_playwright() as p:
         ok("snippet "+cmd+" preserves nesting and undo")
     set_text("aaa\nbbb\nccc")
     page.evaluate("SEIDE.instance.view.dispatch({selection:{anchor:1}})")
-    press("ArrowDown");assert head()==5
-    press("ArrowUp");assert head()==1
+    page.evaluate("()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))")
+    press("ArrowDown");assert head()==5,head()
+    page.evaluate("()=>new Promise(r=>requestAnimationFrame(r))")
+    press("ArrowUp");assert head()==1,head()
     ok("arrow navigation when no inline suggestion")
     # VS Code-style editing: all interactions use the actual browser keymap.
     ranges=lambda:page.evaluate("SEIDE.instance.view.state.selection.ranges.map(r=>[r.from,r.to])")

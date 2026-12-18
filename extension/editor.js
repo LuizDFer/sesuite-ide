@@ -351,12 +351,12 @@
     }
     processFile.onchange=()=>{const file=processFile.files[0];processFile.value="";importProcess(file);};
     function actions(){return [
-      ["Carregar contexto BPM (PROCX)","Arquivo",()=>processFile.click(),!formRevision||bridge.busy],
-      ["Limpar contexto BPM","Arquivo",()=>{if(catalog){catalog={...catalog,activities:[],process:null};idx=0;cycled=false;view.dispatch({});}},!catalog?.activities?.length||bridge.busy],
       ["Salvar","Arquivo",()=>run("save",false),!native.save||bridge.busy,"Ctrl+S"],
       ["Salvar e sair","Arquivo",()=>run("save",true),!native.save||bridge.busy,"Ctrl+Shift+S"],
       ["Verificar erros","Arquivo",()=>run("validate"),!native.validate||bridge.busy],
       ["Voltar ao original","Arquivo",()=>run("return"),bridge.busy],
+      ["Carregar contexto BPM (PROCX)","Arquivo",()=>processFile.click(),!formRevision||bridge.busy],
+      ["Limpar contexto BPM","Arquivo",()=>{if(catalog){catalog={...catalog,activities:[],process:null};idx=0;cycled=false;view.dispatch({});}},!catalog?.activities?.length||bridge.busy],
       ["Localizar","Editar",()=>openSearch(false),bridge.busy,"Ctrl+F"],
       ["Substituir","Editar",()=>openSearch(true),bridge.busy,"Ctrl+H"],
       ["Ir para linha","Navegar",()=>CM.gotoLine(view),bridge.busy,"Ctrl+G"],
