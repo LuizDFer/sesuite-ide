@@ -1,5 +1,5 @@
-const defaults={background:"#202124",foreground:"#dce0e6",keyword:"#c9a7ef",function:"#8ac9c1",string:"#c3d6a0",comment:"#838995",number:"#e6b69a",fontSize:15,lines:true,autocomplete:true,snippets:true};
-const keys={background:"Fundo",foreground:"Texto",keyword:"Palavras-chave",function:"Funções",string:"Strings",comment:"Comentários",number:"Números"};
+const defaults={background:"#202124",foreground:"#dce0e6",keyword:"#c9a7ef",function:"#8ac9c1",string:"#c3d6a0",comment:"#838995",number:"#e6b69a",surface:"#292b30",selection:"#525663",gutter:"#777d88",accent:"#8ac9c1",fontSize:15,lines:true,autocomplete:true,snippets:true};
+const keys={background:"Fundo",foreground:"Texto",keyword:"Palavras-chave",function:"Funções",string:"Strings",comment:"Comentários",number:"Números",surface:"Painéis",selection:"Seleção",gutter:"Numeração e sugestões",accent:"Destaques"};
 const $=id=>document.getElementById(id);
 for(const [id,label] of Object.entries(keys)){const l=document.createElement("label"),i=document.createElement("input");i.id=id;i.type="color";l.append(document.createTextNode(label),i);$("colors").append(l);}
 function apply(s){for(const [k,v] of Object.entries(defaults)){const a=s[k],el=$(k);if(typeof v==="boolean")el.checked=typeof a==="boolean"?a:v;else if(typeof v==="number")el.value=Number.isInteger(a)&&a>=11&&a<=25?a:v;else el.value=/^#[\da-f]{6}$/i.test(a)?a:v;}}

@@ -2,16 +2,21 @@
   "use strict";
   if(root.SEIDE)return;
   const CM=root.SECodeMirror, L=root.SELanguage, S=root.SESnippets;
-  const defaults={background:"#202124",foreground:"#dce0e6",keyword:"#c9a7ef",function:"#8ac9c1",string:"#c3d6a0",comment:"#838995",number:"#e6b69a",fontSize:15,lines:true,autocomplete:true,snippets:true};
+  const defaults={background:"#202124",foreground:"#dce0e6",keyword:"#c9a7ef",function:"#8ac9c1",string:"#c3d6a0",comment:"#838995",number:"#e6b69a",surface:"#292b30",selection:"#525663",gutter:"#777d88",accent:"#8ac9c1",fontSize:15,lines:true,autocomplete:true,snippets:true};
   function config(raw={}){
     const out={...defaults};
-    for(const k of ["background","foreground","keyword","function","string","comment","number"])if(/^#[0-9a-f]{6}$/i.test(raw[k]))out[k]=raw[k];
+    for(const k of ["background","foreground","keyword","function","string","comment","number","surface","selection","gutter","accent"])if(/^#[0-9a-f]{6}$/i.test(raw[k]))out[k]=raw[k];
     if(Number.isInteger(raw.fontSize)&&raw.fontSize>=11&&raw.fontSize<=25)out.fontSize=raw.fontSize;
     for(const k of ["lines","autocomplete","snippets"])if(typeof raw[k]==="boolean")out[k]=raw[k];
     return out;
   }
   const blockType=text=>text.trimStart().match(/^(SE|SENAO|FIM)(?=\s|\(|$)/i)?.[1].toUpperCase()||"";
   const leading=text=>text.match(/^[ \t]*/)[0];
+  function blockSnippet(text,pos=text.length){
+    if(pos!==text.length||!/^[ \t]*SE[ \t]*$/i.test(text))return null;
+    const indent=leading(text);
+    return {text:indent+"SE()\n"+indent+"    \n"+indent+"FIM",cursor:indent.length+3};
+  }
   function formatIndent(text){
     let depth=0, quote="", parens=0;
     return text.split("\n").map(line=>{
@@ -59,24 +64,24 @@
       header button{border:0;background:transparent;padding:6px 10px;cursor:pointer;border-radius:3px}
       header button:hover{background:#ffffff12} button:disabled{opacity:.35;cursor:default}
       .editor{flex:1;min-height:0;position:relative}.cm-editor{height:100%;font-size:${opts.fontSize}px}.cm-scroller{overflow:auto;font-family:Consolas,"Cascadia Mono",monospace;line-height:1.6}
-      .palette{position:absolute;z-index:3;top:45px;left:50%;transform:translateX(-50%);width:min(510px,95%);background:#292b30;border:1px solid #ffffff21;border-radius:5px;padding:5px;box-shadow:0 6px 20px #0005}
-      .palette[hidden]{display:none}.palette input,.palette select{background:#202124;border:1px solid #ffffff20;padding:8px;border-radius:3px;min-width:0}
+      .palette{position:absolute;z-index:3;top:45px;left:50%;transform:translateX(-50%);width:min(510px,95%);background:${opts.surface};border:1px solid #ffffff21;border-radius:5px;padding:5px;box-shadow:0 6px 20px #0005}
+      .palette[hidden]{display:none}.palette input,.palette select{background:${opts.background};border:1px solid #ffffff20;padding:8px;border-radius:3px;min-width:0}
       .filter{display:flex;gap:5px}.filter input{flex:1}.results{max-height:340px;overflow-y:auto;margin-top:4px}
       .results button{display:flex;justify-content:space-between;text-align:left;width:100%;padding:8px;border:0;background:transparent;cursor:pointer}
-      .results button[aria-selected=true]{background:#ffffff15}.results small{color:#979ba3}
+      .results button[aria-selected=true]{background:${opts.selection}}.results small{color:${opts.foreground};opacity:.65}
       .error{flex:none;background:#542c31;padding:8px 12px;color:#ffced3;white-space:pre-wrap}.error[hidden]{display:none}
-      .ghost{color:#777d88;opacity:.8;pointer-events:none;font-style:normal}
-      .parameter-hint{font-size:.8em;color:#8c939e;padding-left:12px;pointer-events:none}
+      .ghost{color:${opts.gutter};pointer-events:none;font-style:normal}
+      .parameter-hint{font-size:.8em;color:${opts.gutter};padding-left:12px;pointer-events:none}
       .cm-scroller .cm-line{padding-left:8px}
       .cm-panels.cm-panels-top{background:transparent;border:0}
-      .cm-search{width:fit-content;max-width:100%;margin:5px 8px 2px auto;padding:6px 26px 6px 7px!important;border:1px solid #ffffff20;border-radius:5px;background:#292b30;color:#dce0e6;font:12px system-ui,sans-serif}
-      .cm-search .cm-textfield,.cm-search .cm-button{font:inherit;color:inherit;background:#202124;border:1px solid #ffffff20;border-radius:3px;padding:4px 6px;margin:2px}
+      .cm-search{width:fit-content;max-width:100%;margin:5px 8px 2px auto;padding:6px 26px 6px 7px!important;border:1px solid #ffffff20;border-radius:5px;background:${opts.surface};color:${opts.foreground};font:12px system-ui,sans-serif}
+      .cm-search .cm-textfield,.cm-search .cm-button{font:inherit;color:inherit;background:${opts.background};border:1px solid #ffffff20;border-radius:3px;padding:4px 6px;margin:2px}
       .cm-search .cm-button:hover{background:#ffffff18}
       .cm-search label{white-space:nowrap}
-      .cm-search input[type=checkbox]{accent-color:#8ac9c1}
+      .cm-search input[type=checkbox]{accent-color:${opts.accent}}
       .editor:not(.replace-open) .cm-search :is(br,[name=replace],[name=replaceAll]){display:none}
-      .cm-selectionMatch{background:#8ac9c125!important;outline:1px solid #8ac9c13e}
-      .cm-foldGutter .cm-gutterElement{padding:0 2px;color:#777d88;cursor:pointer}
+      .cm-selectionMatch{background:${opts.accent}25!important;outline:1px solid ${opts.accent}3e}
+      .cm-foldGutter .cm-gutterElement{padding:0 2px;color:${opts.gutter};cursor:pointer}
     `;
     shadow.append(style,container);
     const header=document.createElement("header"), host=document.createElement("div"), error=document.createElement("div");
@@ -102,6 +107,7 @@
     function current(state){
       const sel=state.selection.main,line=state.doc.lineAt(sel.head);
       if(!opts.autocomplete||!sel.empty||state.selection.ranges.length!==1||view?.composing||bridge?.busy)return {values:[],prefix:""};
+      if(opts.snippets&&blockSnippet(line.text,sel.head-line.from))return {values:[],prefix:""};
       return L.suggest(line.text,catalog,variables,sel.head-line.from);
     }
     class Ghost extends CM.WidgetType{
@@ -131,6 +137,14 @@
       const p=view.state.selection.main.head,line=view.state.doc.lineAt(p);
       return applyPlan(L.move(line.text,p-line.from,dir),line);
     }
+    function blockBody(){
+      if(!opts.snippets||bridge.busy||view.composing||view.state.selection.ranges.length!==1)return false;
+      const state=view.state,p=state.selection.main,line=state.doc.lineAt(p.head);
+      if(!p.empty||!/^\s*SE\s*\(/i.test(line.text)||!line.text.endsWith(")")||p.head<line.to-1||line.number+2>state.doc.lines)return false;
+      const next=state.doc.line(line.number+1),end=state.doc.line(line.number+2);
+      if(next.text.trim()||end.text.trim().toUpperCase()!=="FIM"||leading(end.text)!==leading(line.text))return false;
+      view.dispatch({selection:{anchor:next.to},scrollIntoView:true,userEvent:"select"});return true;
+    }
     function insertFunction(name){
       if(bridge.busy)return;
       const p=view.state.selection.main,t=L.template(name,catalog);
@@ -140,7 +154,16 @@
     }
     let dismissed=null;
     const origCurrent=current;
-    function snippet(){if(!opts.snippets||bridge.busy||view.state.selection.ranges.length!==1)return false;const p=view.state.selection.main,line=view.state.doc.lineAt(p.head),cmd=line.text.trim().toLowerCase();if(!p.empty||p.head!==line.to||!["hide","show","disable"].includes(cmd))return false;
+    function snippet(){
+      if(!opts.snippets||bridge.busy||view.composing||view.state.selection.ranges.length!==1)return false;
+      const p=view.state.selection.main,line=view.state.doc.lineAt(p.head),cmd=line.text.trim().toLowerCase();
+      if(!p.empty||p.head!==line.to)return false;
+      const block=blockSnippet(line.text);
+      if(block){
+        view.dispatch({changes:{from:line.from,to:line.to,insert:block.text},selection:{anchor:line.from+block.cursor},scrollIntoView:true,userEvent:"input.complete",annotations:CM.isolateHistory.of("full")});
+        return true;
+      }
+      if(!["hide","show","disable"].includes(cmd))return false;
       try{const value=S.generate(catalog,cmd);view.dispatch({changes:{from:line.from,to:line.to,insert:value},selection:{anchor:line.from+value.length},userEvent:"input"});showError("");}catch(e){showError(e.message);}return true;}
     function wordFunction(){const p=view.state.selection.main,line=view.state.doc.lineAt(p.head),rel=p.head-line.from;const token=[...line.text.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?=\s*\()/g)].find(m=>rel>=m.index&&rel<=m.index+m[0].length);
       return token&&L.definitions[token[0].toUpperCase()]?{name:token[0],from:line.from+token.index}:null;}
@@ -204,7 +227,7 @@
       ...editKeys.map(([key,,,run])=>({key,run,preventDefault:true})),
       {key:"ArrowDown",run:()=>choose(1)},{key:"ArrowUp",run:()=>choose(-1)},{key:"ArrowRight",run:accept},
       {key:"Escape",run:()=>{if(!palette.hidden){hidePalette();return true;}if(CM.closeSearchPanel(view))return true;if(view.state.selection.ranges.length>1)return CM.simplifySelection(view);const a=current(view.state);if(!a.values.length)return false;dismissed=view.state.selection.main.head;view.dispatch({});return true;}},
-      {key:"Tab",run:()=>snippet()||jump(1)},{key:"Shift-Tab",run:()=>jump(-1)},
+      {key:"Tab",run:()=>snippet()||jump(1)||blockBody()},{key:"Shift-Tab",run:()=>jump(-1)},
       {key:"Enter",run:()=>{const sel=view.state.selection.main;if(view.state.selection.ranges.length===1&&!sel.empty&&native.dialog){return openFunction();}return false;}}
     ];
     // Escape suppression is scoped to one document state and cursor.
@@ -232,7 +255,7 @@
     },{decorations:v=>v.decorations});
     const guardKey=shortcuts.map(k=>["ArrowDown","ArrowUp","ArrowRight"].includes(k.key)?{...k,run:v=>dismissed===v.state.selection.main.head?false:k.run(v)}:k);
     const extensions=[CM.history(),CM.drawSelection(),CM.EditorState.allowMultipleSelections.of(true),CM.EditorView.clickAddsSelectionRange.of(e=>e.altKey&&!e.ctrlKey&&!e.metaKey),CM.highlightActiveLine(),CM.highlightSelectionMatches({highlightWordAroundCursor:true,wholeWords:true,minSelectionLength:2}),CM.bracketMatching(),CM.search({top:true}),CM.indentUnit.of("    "),CM.indentOnInput(),CM.EditorState.phrases.of({"Find":"Localizar","Replace":"Substituir","next":"Próximo","previous":"Anterior","all":"Todos","match case":"Aa","regexp":".*","by word":"Palavra","replace":"Substituir","replace all":"Substituir tudo","close":"Fechar","Go to line":"Ir para linha","go":"Ir"}),CM.keymap.of([...guardKey,...CM.defaultKeymap,...CM.historyKeymap,...CM.searchKeymap,...CM.foldKeymap,CM.indentWithTab]),stream,CM.syntaxHighlighting(highlight),GhostSafe,CM.EditorView.updateListener.of(update),
-      CM.EditorView.theme({"&":{backgroundColor:opts.background,color:opts.foreground},".cm-content":{caretColor:opts.foreground,padding:"12px 0"},".cm-gutters":{backgroundColor:opts.background,color:"#777d88",border:"none"},".cm-activeLine":{backgroundColor:"#ffffff08"},".cm-cursor":{borderLeftColor:opts.foreground},".cm-selectionBackground":{backgroundColor:"#525663 !important"}},{dark:true}),
+      CM.EditorView.theme({"&":{backgroundColor:opts.background,color:opts.foreground},".cm-content":{caretColor:opts.foreground,padding:"12px 0"},".cm-gutters":{backgroundColor:opts.background,color:opts.gutter,border:"none"},".cm-activeLine":{backgroundColor:opts.selection+"40"},".cm-activeLineGutter":{backgroundColor:opts.selection+"40"},".cm-searchMatch":{backgroundColor:opts.accent+"30",outline:"1px solid "+opts.accent+"55"},".cm-searchMatch.cm-searchMatch-selected":{backgroundColor:opts.accent+"55"},".cm-cursor":{borderLeftColor:opts.foreground},".cm-selectionBackground":{backgroundColor:opts.selection+" !important"}},{dark:true}),
       lockComp.of([CM.EditorState.readOnly.of(false),CM.EditorView.editable.of(true)]),
       CM.indentService.of(indentAt),
       CM.foldService.of((state,from,to)=>{const line=state.doc.lineAt(from);if(!/^\s*SE\s*\(/i.test(line.text))return null;let depth=1;for(let i=line.number+1;i<=state.doc.lines;i++){const l=state.doc.line(i);if(/^\s*SE\s*\(/i.test(l.text))depth++;if(/^\s*FIM\b/i.test(l.text)&&!--depth)return {from:line.to,to:l.from};}return null;}),
@@ -272,5 +295,5 @@
     variables=[...new Set([...start.matchAll(/^\s*([A-Za-z_]\w*)\s*=/gm)].map(m=>m[1]))].slice(0,500);
     const instance={view,bridge,run,destroy,openPalette,editorDirty,config:opts};root.SEIDE.instance=instance;return instance;
   }
-  root.SEIDE={mount,config,defaults,formatIndent,indentAt,allOccurrences,instance:null};
+  root.SEIDE={mount,config,defaults,blockSnippet,formatIndent,indentAt,allOccurrences,instance:null};
 })(globalThis);

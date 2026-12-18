@@ -131,3 +131,25 @@ test("automatic SE and FIM indentation using real CodeMirror indentation context
   const before=EditorState.create({doc:"SE(VERDADEIRO)"});
   a.equal(IDE.indentAt(new IndentContext(before,{simulateBreak:before.doc.length}),before.doc.length),4);
 });
+
+test("SE block snippet inserts condition, indented body and FIM",()=>{
+  const block=IDE.blockSnippet("SE");
+  a.deepEqual(block,{text:"SE()\n    \nFIM",cursor:3});
+  a.deepEqual(IDE.blockSnippet("    se"),{text:"    SE()\n        \n    FIM",cursor:7});
+  const v=commandState("SE",2);
+  v.dispatch(v.state.update({changes:{from:0,to:2,insert:block.text},selection:{anchor:block.cursor},annotations:CM.isolateHistory.of("full"),userEvent:"input.complete"}));
+  a.equal(v.state.doc.toString(),block.text);
+  a.equal(v.state.selection.main.head,3);
+  a.equal(CM.undo(v),true);a.equal(v.state.doc.toString(),"SE");
+});
+test("SE snippet only expands a complete standalone trigger at end of line",()=>{
+  for(const text of ["SENAO","SEQUENCIA","// SE","x = SE","SE(VERDADEIRO)","'SE'","SE\n"])a.equal(IDE.blockSnippet(text),null,text);
+  a.equal(IDE.blockSnippet("SE",1),null);
+  a.deepEqual(IDE.blockSnippet("\tSE "),{text:"\tSE()\n\t    \n\tFIM",cursor:4});
+});
+test("Dracula JSON loads with editor configuration; legacy settings retain defaults",()=>{
+  const theme=require("../themes/dracula.json");
+  a.deepEqual(IDE.config(theme),theme);
+  a.equal(IDE.config({background:"#282a36"}).surface,IDE.defaults.surface);
+  a.equal(IDE.config({selection:"bad"}).selection,IDE.defaults.selection);
+});

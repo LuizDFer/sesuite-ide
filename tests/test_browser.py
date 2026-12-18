@@ -20,6 +20,20 @@ with sync_playwright() as p:
         page.evaluate("""s=>{const v=SEIDE.instance.view;v.dispatch({changes:{from:0,to:v.state.doc.length,insert:s},selection:{anchor:s.length}});v.focus()}""",text)
     def press(key):page.keyboard.press(key)
     ghost=page.locator(".ghost")
+    set_text("SE")
+    assert ghost.count()==0
+    press("Tab")
+    assert source()=="SE()\n    \nFIM",repr(source())
+    assert page.evaluate("SEIDE.instance.view.state.selection.main.head")==3
+    page.keyboard.insert_text("ativ = 'A'");press("Tab")
+    assert page.evaluate("SEIDE.instance.view.state.selection.main.head")==source().index("\nFIM")
+    page.keyboard.insert_text("x = 1")
+    assert source()=="SE(ativ = 'A')\n    x = 1\nFIM",repr(source())
+    ok("SE block snippet, condition and body navigation")
+    set_text("    se");press("Tab")
+    assert source()=="    SE()\n        \n    FIM"
+    press("Control+z");assert source()=="    se"
+    ok("nested SE snippet and undo")
     set_text("x = ACAOG")
     assert ghost.inner_text()=="RUPO('';'';'')",ghost.inner_text()
     press("ArrowRight");assert source()=="x = ACAOGRUPO('';'';'')";ok("inline function signature")

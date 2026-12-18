@@ -1,0 +1,17 @@
+{
+  "background": "#282a36",
+  "foreground": "#f8f8f2",
+  "keyword": "#ff79c6",
+  "function": "#50fa7b",
+  "string": "#f1fa8c",
+  "comment": "#6272a4",
+  "number": "#bd93f9",
+  "surface": "#21222c",
+  "selection": "#44475a",
+  "gutter": "#6272a4",
+  "accent": "#8be9fd",
+  "fontSize": 15,
+  "lines": true,
+  "autocomplete": true,
+  "snippets": true
+}

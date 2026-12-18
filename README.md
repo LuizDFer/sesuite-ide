@@ -1,9 +1,14 @@
-# SESuite IDE — 0.3.0 alpha
+# SESuite IDE — 0.3.1 alpha
 
 Terceiro incremento experimental: atalhos e edição no padrão VS Code para Windows. **O laboratório é local, mas a extensão não está homologada no SESuite real. Não substituir a Smart Tools 0.3 em produção.**
 
 ## Experimentar em casa
 Extraia o ZIP e abra `tests/lab.html` em Chrome/Edge. Este é um cenário fictício, sem conexão à empresa. Teste `hide`, `show`, `disable` + Tab, Ctrl+K, Ctrl+S, Ctrl+Shift+S, navegação e autocomplete inline (setas cima/baixo, direita para completar). Clique em uma função ou selecione o nome e Enter para o diálogo simulado. Os salvamentos ficam somente na memória da página.
+
+## Bloco SE e tema Dracula (0.3.1)
+Digite `SE` (ou `se`) sozinho em uma linha e pressione Tab: o editor insere `SE()`, uma linha indentada e `FIM`, com o cursor dentro dos parênteses. Um Tab no final da condição leva à linha vazia do corpo. A indentação externa é preservada. Se continuar digitando `SEN`, o autocomplete convencional de SENAO segue disponível; o texto fantasma SENAO é suprimido para SE completo quando os snippets estão ligados.
+
+Tema clássico: importe `themes/dracula.json` nas configurações da extensão, clique em Salvar e reabra o editor. As cores de sintaxe usam a paleta oficial Dracula (https://draculatheme.com/spec); seleção, painéis, numeração e realces também são configuráveis. Temas antigos continuam aceitos. As novas opções são opcionais.
 
 ## Atalhos de edição (0.3)
 | Atalho | Comando |
@@ -28,7 +33,7 @@ Extraia o ZIP e abra `tests/lab.html` em Chrome/Edge. Este é um cenário fictí
 
 Os comandos também podem ser encontrados na paleta; o navegador pode reservar atalhos como Ctrl+L e Ctrl+H. Mantidos Ctrl+K e Ctrl+Shift+S conforme o fluxo do SESuite, diferentes dos padrões do VS Code. Tab navega nos argumentos e expande snippets antes de indentar. A formatação altera somente espaços iniciais, usa quatro espaços, trata SE/SENAO/FIM e conserva o conteúdo de strings multilinha. Não valida a pseudolinguagem no compilador real. A busca usa o componente nativo do CodeMirror reposicionado e traduzido; não foi redesenhada integralmente. Referência: https://code.visualstudio.com/docs/reference/default-keybindings.
 
-Validação 0.3: 31 testes Node passaram; a suíte ampliada de navegador está preparada mas não foi executada, pois o Chromium local estava ausente e seu download indisponível. O resultado de navegador em `tests/browser-results.txt` é o histórico da 0.2.0. Testar manualmente no laboratório antes de usar esta alfa.
+Validação 0.3.1: 34 testes Node passaram; a suíte ampliada de navegador está preparada mas não foi executada, pois o Chromium local estava ausente e seu download indisponível. O resultado de navegador em `tests/browser-results.txt` é o histórico da 0.2.0. Testar manualmente no laboratório antes de usar esta alfa.
 
 ## Autocomplete por assinatura (0.2)
 - Aceitar um nome de função com seta direita ou pela paleta insere a chamada completa com aspas, ponto e vírgula e parênteses; o cursor entra no primeiro argumento por preencher.
@@ -63,4 +68,4 @@ A instalação usa activeTab, scripting e storage (preferências); não solicita
 - https://github.com/brayanspagnol/sesuite-mcp/blob/main/src/sesuite_mcp/form_patch.py — geometria de caixas. Esta implementação usa inclusão integral e recusa sobreposição ambígua.
 - https://codemirror.net/docs/ — biblioteca de edição. Dependências com versões fixadas e licenças em THIRD-PARTY-LICENSES.txt.
 
-Confira core-results.txt em tests/ para os resultados da 0.3.0, e browser-results.txt para o histórico da 0.2.0. Os testes não demonstram compatibilidade com uma instalação corporativa real nem medem tempo de resposta do servidor.
+Confira core-results.txt em tests/ para os resultados da 0.3.1, e browser-results.txt para o histórico da 0.2.0. Os testes não demonstram compatibilidade com uma instalação corporativa real nem medem tempo de resposta do servidor.
