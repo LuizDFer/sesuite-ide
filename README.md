@@ -1,6 +1,10 @@
-# SESuite IDE — 0.5.1 alpha
+# SESuite IDE — 0.5.2 alpha
 
 Terceiro incremento experimental: atalhos e edição no padrão VS Code para Windows. **O laboratório é local, mas a extensão não está homologada no SESuite real. Não substituir a Smart Tools 0.3 em produção.**
+
+## Identificador do editor clássico (0.5.2)
+
+A detecção reconhece agora `preEditor_tx` como nome ou ID exato do textarea original, além de `formula` e `txformula`. O identificador foi confirmado pelo usuário na instalação em que a detecção falhava. A alteração não introduz chamadas ao servidor nem permissões de host.
 
 ## Correção de ativação (0.5.1)
 

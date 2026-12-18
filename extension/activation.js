@@ -8,7 +8,7 @@ function probe(scanChildren=false){
   const valid=value=>/^[A-Za-z0-9_-]{1,128}$/.test(value||"");
   const visible=el=>el.getClientRects().length>0&&el.ownerDocument.defaultView.getComputedStyle(el).visibility==="visible";
   const eligible=el=>!el.disabled&&!el.readOnly&&visible(el)&&!el.closest(".monaco-editor,.CodeMirror,.cm-editor,.ace_editor");
-  const named=el=>/^(formula|txformula)$/i.test(el.id)||/^(formula|txformula)$/i.test(el.name);
+  const named=el=>/^(formula|txformula|preEditor_tx)$/i.test(el.id)||/^(formula|txformula|preEditor_tx)$/i.test(el.name);
   let recognized=false, count=0;
   while(queue.length&&seen.size<80){
     const frame=queue.shift();if(seen.has(frame))continue;seen.add(frame);

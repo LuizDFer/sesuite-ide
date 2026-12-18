@@ -14,6 +14,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         path=urlsplit(self.path).path
         html = '<meta charset="utf-8"><textarea id="txRegra" style="width:90%;height:240px">'+CODE+'</textarea>'
+        if path==PREFIX+"real-name.php":
+            html = '<meta charset="utf-8"><textarea id="preEditor_tx" style="width:90%;height:240px">'+CODE+'</textarea><textarea id="txformula" hidden></textarea><textarea id="other">untouched</textarea>'
         if path==PREFIX+"frames.php":
             html = '<iframe src="/text.php" style="width:90%;height:350px"></iframe>'
         if path=="/ambiguous":
@@ -44,10 +46,11 @@ try:
             cdp.send("Extensions.triggerAction",{"id":ident,"targetId":target})
         def badge():
             return worker.evaluate("async()=>{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});return chrome.action.getBadgeText({tabId:tab.id})}")
-        for frame_case in (False,True):
-            page.goto(base+PREFIX+("frames.php" if frame_case else "editor.php")+"?classname=formeditor")
+        for case in ("editor.php","frames.php","real-name.php"):
+            frame_case=case=="frames.php"
+            page.goto(base+PREFIX+case+"?classname=formeditor")
             frame=page.frames[1] if frame_case else page.main_frame
-            field=frame.locator("#txRegra");field.click()
+            field=frame.locator("#preEditor_tx" if case=="real-name.php" else "#txRegra");field.click()
             activate()
             frame.locator(".cm-content").wait_for(timeout=8000)
             assert field.input_value()==CODE
@@ -55,7 +58,8 @@ try:
             activate()
             text.wait_for(state="detached",timeout=8000)
             assert field.input_value()==CODE+"\nx = 7",repr(field.input_value())
-            print("PASS actual extension "+("iframe" if frame_case else "unnamed textarea, version 2, revision absent")+" and exact return",flush=True)
+            if case=="real-name.php":assert frame.locator("#other").input_value()=="untouched"
+            print("PASS actual extension "+case+" and exact return",flush=True)
         page.goto(base+"/ambiguous");page.locator("#txRegra").click()
         page.once("dialog",lambda d:d.dismiss())
         activate();page.wait_for_timeout(500);assert page.locator(".seide").count()==0

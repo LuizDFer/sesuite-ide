@@ -41,6 +41,18 @@ test("known editor accepts original named field with other textareas",()=>{
  const el={id:"txformula"},f=fixture(url,[{},el]);
  assert.equal(detect(f).source,el);
 });
+test("preEditor_tx is recognized by exact ID or name among multiple visible fields",()=>{
+ for(const el of [{id:"preEditor_tx"},{name:"preEditor_tx"},{id:"PREEDITOR_TX"}]){
+  const f=fixture(url,[{}, {id:"txformula",hidden:true},el]);
+  const d=detect(f);assert.equal(d.result.kind,"named");assert.equal(d.source,el);
+  assert.equal(require("../extension/bridge.js").findSource(f.document),el);
+ }
+});
+test("preEditor_tx near-match is not interpreted as an exact editor name",()=>{
+ const f=fixture(url,[{}, {id:"preEditor_tx_extra"}]);
+ assert.equal(detect(f).source,undefined);
+ assert.equal(require("../extension/bridge.js").findSource(f.document),null);
+});
 test("known editor accepts single visible unnamed textarea, including empty rules",()=>{
  const el={id:"different",value:""},f=fixture(url,[{hidden:true},{readOnly:true},el]);
  const d=detect(f);assert.equal(d.result.kind,"unique");assert.equal(d.source,el);assert.equal(d.result.rev,"r");

@@ -50,7 +50,7 @@
       !e.disabled && !e.readOnly && e.getClientRects().length &&
       doc.defaultView.getComputedStyle(e).visibility === "visible" &&
       !e.closest(".monaco-editor,.CodeMirror,.cm-editor,.ace_editor"));
-    const named=nodes.filter(e=>/^(formula|txformula)$/i.test(e.id)||/^(formula|txformula)$/i.test(e.name));
+    const named=nodes.filter(e=>/^(formula|txformula|preEditor_tx)$/i.test(e.id)||/^(formula|txformula|preEditor_tx)$/i.test(e.name));
     const candidates=named.length?named:nodes;
     return candidates.length===1?candidates[0]:null;
   }
