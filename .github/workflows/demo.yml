@@ -1,0 +1,32 @@
+name: Dracula lab recording
+on:
+  push:
+    branches: [demo-050]
+permissions:
+  contents: read
+jobs:
+  recording:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install recording dependencies
+        run: |
+          pip install playwright==1.62.0
+          python -m playwright install ffmpeg
+          if command -v google-chrome >/dev/null; then
+            echo "CHROMIUM_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            python -m playwright install --with-deps chromium
+          fi
+      - name: Record actual editor
+        run: python tests/record_dracula.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dracula-lab-recording
+          path: demo-recording/
+          if-no-files-found: warn
