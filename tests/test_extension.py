@@ -35,7 +35,9 @@ try:
         page=ctx.pages[0]
         errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
         session=ctx.new_cdp_session(page)
-        target=session.send("Target.getTargetInfo")["targetInfo"]["targetId"]
+        tabs=session.send("Target.getTargets",{"filter":[{"type":"tab"}]})["targetInfos"]
+        assert len(tabs)==1,tabs
+        target=tabs[0]["targetId"]
         cdp=ctx.browser.new_browser_cdp_session() if ctx.browser else session
         def activate():
             page.bring_to_front()
