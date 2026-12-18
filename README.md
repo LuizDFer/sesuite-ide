@@ -1,6 +1,14 @@
-# SESuite IDE — 0.5.3 alpha
+# SESuite IDE — 0.5.4 alpha
 
 Terceiro incremento experimental: atalhos e edição no padrão VS Code para Windows. **O laboratório é local, mas a extensão não está homologada no SESuite real. Não substituir a Smart Tools 0.3 em produção.**
+
+## Ações editáveis (0.5.4)
+
+- `enable` + Tab: exibe e habilita todos os fieldsets confirmados, sem alterar a obrigatoriedade dos campos.
+- `require` + Tab: exibe, habilita e torna os campos dos fieldsets confirmados requeridos. Use somente onde essa obrigatoriedade é desejada.
+- Ambos geram uma única atribuição por fieldset, concatenando ACAOITEMGRAFICO e ACAOGRUPO com E. Requerido e Recarregar ficam apenas em ACAOGRUPO.
+- O autocomplete de ACAOGRUPO oferece as combinações editável requerido e editável não requerido; ACAOITEMGRAFICO oferece somente ações gráficas válidas. As funções individuais continuam independentes.
+- `hide`, `disable` e `show` permanecem iguais. Nenhuma requisição ou permissão adicional.
 
 ## Janela da regra e contexto do formulário (0.5.3)
 
@@ -19,7 +27,7 @@ A detecção reconhece agora `preEditor_tx` como nome ou ID exato do textarea or
 Na janela da regra, clique dentro do texto original e clique no ícone da IDE (ou use Ctrl+Shift+Y; confira o atalho em edge://extensions/shortcuts ou chrome://extensions/shortcuts). A detecção não exige mais o nome fixo do textarea nem a versão 1.0 do caminho do editor. Em uma janela não reconhecida, a seleção manual do textarea exige confirmação explícita e não importa metadados. A ausência de revisão ou catálogo não impede editar o texto. O indicador do ícone informa IDE (aberto), FOCO (clique no campo), AMB (ambíguo), OFF (cancelado) ou ERRO (falha); passe o mouse para a instrução. Não foram adicionadas permissões ou requisições. A integração real ainda depende do teste autorizado no SESuite, e salvar/validar continua no editor original.
 
 ## Experimentar em casa
-Extraia o ZIP e abra `tests/lab.html` em Chrome/Edge. Este é um cenário fictício, sem conexão à empresa. Teste `hide`, `show`, `disable` + Tab, Ctrl+K, Ctrl+S, Ctrl+Shift+S, navegação e autocomplete inline (setas cima/baixo, direita para completar). Clique em uma função ou selecione o nome e Enter para o diálogo simulado. Os salvamentos ficam somente na memória da página.
+Extraia o ZIP e abra `tests/lab.html` em Chrome/Edge. Este é um cenário fictício, sem conexão à empresa. Teste `hide`, `show`, `disable`, `enable`, `require` + Tab, Ctrl+K, Ctrl+S, Ctrl+Shift+S, navegação e autocomplete inline (setas cima/baixo, direita para completar). Clique em uma função ou selecione o nome e Enter para o diálogo simulado. Os salvamentos ficam somente na memória da página.
 
 ## Contexto local (0.5.0)
 - Variáveis já definidas na regra, antes do cursor, são reconhecidas por nome e tipo básico; atribuições condicionais ambíguas não recebem tipos inventados. O preenchimento ACAO sugere variáveis, priorizando texto/data quando o catálogo identifica o campo.

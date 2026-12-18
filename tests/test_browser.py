@@ -110,6 +110,15 @@ with sync_playwright() as p:
     press("Tab");assert head()==source().rindex("''")+1
     press("Tab");assert head()==len(source())
     assert "ACAOITEMGRAFICO" not in source();ok("group: fields, presets, comma, semicolons, next slot")
+    for action in ("Exibir,Habilitar,Requerido,Recarregar","Exibir,Habilitar,Não requerido,Recarregar"):
+        set_text("x = ACAOGRUPO('fdConfeccao';'Ex';'')")
+        page.evaluate("v=>SEIDE.instance.view.dispatch({selection:{anchor:v}})",source().index("Ex")+2)
+        options=page.evaluate("()=>{const i=SEIDE.instance.view.state.selection.main.head,s=SEIDE.instance.view.state.doc.toString();return SELanguage.suggest(s,lab.catalog,[],i).values}")
+        for _ in range(options.index(action)):press("ArrowDown")
+        assert ghost.inner_text()==action[2:]
+        press("ArrowRight")
+        assert source()=="x = ACAOGRUPO('fdConfeccao';'"+action+"';'')"
+        ok("inline editable preset "+action)
     set_text("v = VALORC");press("ArrowRight");assert source()=="v = VALORCAMPO('solicitacao';'')"
     assert head()==source().rindex("''")+1;page.keyboard.insert_text("exec");press("ArrowRight")
     assert source()=="v = VALORCAMPO('solicitacao';'executorConfeccao')" and head()==len(source())
@@ -151,9 +160,13 @@ with sync_playwright() as p:
     set_text("x = ACAOGRUPO('fdCon");assert ghost.inner_text()=="feccao";press("ArrowRight");assert source().endswith("fdConfeccao");ok("context fieldset")
     set_text("x = VALORCAMPO('solicitacao';'exec");assert ghost.inner_text()=="utorConfeccao";press("ArrowRight");assert source().endswith("executorConfeccao");ok("context column")
     set_text("x = ACAOGRUPO('fdConfeccao';'Ex");assert ghost.inner_text()=="ibir";press("ArrowRight");assert source().endswith("Exibir");ok("context operation")
-    for cmd in ("hide","show","disable"):
+    for cmd in ("hide","show","disable","enable","require"):
         set_text(cmd);press("Tab");out=source();assert "ACAOITEMGRAFICO" in out and " E ACAOGRUPO" in out
         if cmd=="show":assert "fdComplemento = VALORCAMPO" in out and "SENAO" not in out and "NULO" not in out
+        if cmd in ("enable","require"):
+            expected="Exibir,Habilitar,Recarregar" if cmd=="enable" else "Exibir,Habilitar,Requerido,Recarregar"
+            for l in out.splitlines():
+                assert "'Exibir,Habilitar';'') E ACAOGRUPO(" in l and ";'"+expected+"';'')" in l
         ok("snippet "+cmd)
         nested="SE(VERDADEIRO)\n    "+cmd
         set_text(nested);press("Tab")

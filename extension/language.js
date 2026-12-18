@@ -27,7 +27,7 @@
   const grafops=["Exibir","Ocultar","Habilitar","Desabilitar"];
   const gridops=["Incluir","Alterar","Excluir"];
   const presets={
-    ops:["Exibir,Habilitar","Exibir,Habilitar,Recarregar","Exibir,Desabilitar","Desabilitar,Não requerido,Exibir,Recarregar","Desabilitar,Não requerido,Ocultar,Recarregar"],
+    ops:["Exibir,Habilitar","Exibir,Habilitar,Recarregar","Exibir,Desabilitar","Desabilitar,Não requerido,Exibir,Recarregar","Desabilitar,Não requerido,Ocultar,Recarregar","Exibir,Habilitar,Requerido,Recarregar","Exibir,Habilitar,Não requerido,Recarregar"],
     grafops:["Exibir,Habilitar","Exibir,Desabilitar","Ocultar,Desabilitar"],
     gridops:["Incluir,Alterar,Excluir"]
   };

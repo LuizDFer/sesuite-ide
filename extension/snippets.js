@@ -126,9 +126,15 @@
     if(!catalog.table)throw Error("SEFORM sem tabela identificada.");
     return catalog;
   }
+  const actions = {
+    hide: ["Ocultar,Desabilitar","Desabilitar,Não requerido,Ocultar,Recarregar"],
+    disable: ["Exibir,Desabilitar","Desabilitar,Não requerido,Exibir,Recarregar"],
+    enable: ["Exibir,Habilitar","Exibir,Habilitar,Recarregar"],
+    require: ["Exibir,Habilitar","Exibir,Habilitar,Requerido,Recarregar"]
+  };
+  const commands = ["hide","show","disable","enable","require"];
   function pair(id, action) {
-    const group = action==="hide" ? "Desabilitar,Não requerido,Ocultar,Recarregar" : "Desabilitar,Não requerido,Exibir,Recarregar";
-    const graphic = action==="hide" ? "Ocultar,Desabilitar" : "Exibir,Desabilitar";
+    const [graphic,group] = actions[action==="show"?"disable":action];
     return "x = ACAOITEMGRAFICO("+quote(id)+";'"+graphic+"';'') E ACAOGRUPO("+quote(id)+";'"+group+"';'')";
   }
   function candidate(cat, group) {
@@ -145,7 +151,7 @@
     return eligible.sort((a,b)=>rank(a)-rank(b)||a.oid.localeCompare(b.oid))[0];
   }
   function generate(cat, cmd) {
-    if(!["hide","show","disable"].includes(cmd)) throw new Error("Snippet não disponível.");
+    if(!commands.includes(cmd)) throw new Error("Snippet não disponível.");
     if(!cat?.groups?.length) throw new Error("Nenhum fieldset confirmado. Ctrl+K > Carregar contexto do formulário (SEFORM).");
     if(cmd!=="show")return cat.groups.map(g=>pair(g.id,cmd)).join("\n");
     if(!cat.table||!cat.fields?.length)throw Error("Metadados de tabela/campos ausentes. Ctrl+K > Carregar contexto do formulário (SEFORM).");
@@ -162,6 +168,6 @@
     if(missing.length)throw new Error("Sem campo obrigatório associado: "+missing.join(", ")+". Nada foi inserido.");
     return lines.join("\n\n");
   }
-  root.SESnippets={normalize,normalizeProcess,decodeProcx,readProcessFile,decodeSeform,readFormFile,generate,pair,candidate};
+  root.SESnippets={normalize,normalizeProcess,decodeProcx,readProcessFile,decodeSeform,readFormFile,generate,pair,candidate,commands};
   if(typeof module!=="undefined")module.exports=root.SESnippets;
 })(globalThis);

@@ -5,6 +5,29 @@ function fixture(){
   return {formData:{r:{oid:"r"}},oidentity:"e",entityList:{e:{idname:"tab"}},AttListData:{a:{oidattrmodel:"a",idname:"executor"},b:{oidattrmodel:"b",idname:"nome"}},itemList:{g:group("fdPai",0,0,500,500),h:group("fdFilho",10,50,300,300),f:field("iptExecutor","a",20,60),j:field("iptNome","b",350,20)}};
 }
 test("nested, required, IDs, snippets",()=>{const c=S.normalize(fixture(),"r");a.equal(c.groups[1].parent,"fdPai");a.equal(c.fields[0].parent,"fdFilho");a.match(S.generate(c,"hide"),/Ocultar,Desabilitar.* E ACAOGRUPO/);a.match(S.generate(c,"disable"),/Exibir,Desabilitar/);const show=S.generate(c,"show");a.match(show,/fdPai = VALORCAMPO\('tab';'nome'\)/);a.match(show,/fdFilho = VALORCAMPO\('tab';'executor'\)/);a.doesNotMatch(show,/NULO|SENAO|x = 0/);});
+test("editable and required snippets retain one pair per fieldset, with no graphic requirement",()=>{
+  const c=S.normalize(fixture(),"r");
+  for(const [cmd,group] of [["enable","Exibir,Habilitar,Recarregar"],["require","Exibir,Habilitar,Requerido,Recarregar"]]){
+    a.deepEqual(S.generate(c,cmd).split("\n"),c.groups.map(g=>"x = ACAOITEMGRAFICO('"+g.id+"';'Exibir,Habilitar';'') E ACAOGRUPO('"+g.id+"';'"+group+"';'')"));
+    a.throws(()=>S.generate({groups:[]},cmd),/Nenhum fieldset/);
+  }
+  a.deepEqual(S.commands,["hide","show","disable","enable","require"]);
+});
+test("editable presets and requirement are offered only where compatible",()=>{
+  const c=S.normalize(fixture(),"r");
+  const line="x = ACAOGRUPO('fdPai';'Ex';'')";
+  const pos=line.indexOf("Ex")+2,p=L.suggest(line,c,[],pos),values=p.values;
+  for(const action of ["Exibir,Habilitar,Recarregar","Exibir,Habilitar,Requerido,Recarregar","Exibir,Habilitar,Não requerido,Recarregar"]){
+    a.ok(values.includes(action));
+    const plan=L.accept(line,p,action,c);
+    a.equal(line.slice(0,plan.from)+plan.insert+line.slice(plan.to),"x = ACAOGRUPO('fdPai';'"+action+"';'')");
+  }
+  a.ok(L.suggest("x = ACAOGRUPO('fdPai';'Exibir,Habilitar,Req",c).values.includes("Requerido"));
+  a.ok(!L.suggest("x = ACAOGRUPO('fdPai';'Exibir,Habilitar,Requerido,",c).values.includes("Não requerido"));
+  const graphic=L.suggest("x = ACAOITEMGRAFICO('fdPai';'Ex",c).values;
+  a.ok(graphic.includes("Exibir,Habilitar"));
+  a.ok(graphic.every(v=>!/Requerido|Recarregar/i.test(v)));
+});
 test("no heuristic of necessity; no partial snippets",()=>{const f=fixture();f.itemList.f.fgrequired="2";a.throws(()=>S.generate(S.normalize(f,"r"),"show"),/fdFilho/);});
 test("unknown revision and duplicate IDs fail closed",()=>{const f=fixture();a.throws(()=>S.normalize(f,"wrong"),/Revisão/);f.itemList.h.idstruct="fdPai";a.throws(()=>S.normalize(f,"r"),/único/);});
 test("no guessed parent with missing geometry",()=>{const f=fixture();delete f.itemList.f.vlposx;a.throws(()=>S.generate(S.normalize(f,"r"),"show"),/fdFilho/);});

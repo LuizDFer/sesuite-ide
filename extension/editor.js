@@ -227,7 +227,7 @@
         view.dispatch({changes:{from:line.from,to:line.to,insert:block.text},selection:{anchor:line.from+block.cursor},scrollIntoView:true,userEvent:"input.complete",annotations:CM.isolateHistory.of("full")});
         return true;
       }
-      if(!["hide","show","disable"].includes(cmd))return false;
+      if(!S.commands.includes(cmd))return false;
       try{const value=indentGenerated(S.generate(catalog,cmd),leading(line.text));view.dispatch({changes:{from:line.from,to:line.to,insert:value},selection:{anchor:line.from+value.length},userEvent:"input.complete",annotations:CM.isolateHistory.of("full")});showError("");}catch(e){showError(e.message);}return true;}
     function wordFunction(){const p=view.state.selection.main,line=view.state.doc.lineAt(p.head),rel=p.head-line.from;const token=[...line.text.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?=\s*\()/g)].find(m=>rel>=m.index&&rel<=m.index+m[0].length);
       return token&&L.definitions[token[0].toUpperCase()]?{name:token[0],from:line.from+token.index}:null;}
