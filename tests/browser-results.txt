@@ -1,3 +1,6 @@
+HISTÓRICO — versão 0.2.0 alpha. Não é resultado da 0.3.0.
+0.3.0: suíte ampliada não executada; Chromium local ausente, download indisponível.
+
 PASS inline function signature
 PASS group: fields, presets, comma, semicolons, next slot
 PASS VALORCAMPO confirmed table and column

@@ -10,6 +10,42 @@
     for(const k of ["lines","autocomplete","snippets"])if(typeof raw[k]==="boolean")out[k]=raw[k];
     return out;
   }
+  const blockType=text=>text.trimStart().match(/^(SE|SENAO|FIM)(?=\s|\(|$)/i)?.[1].toUpperCase()||"";
+  const leading=text=>text.match(/^[ \t]*/)[0];
+  function formatIndent(text){
+    let depth=0, quote="", parens=0;
+    return text.split("\n").map(line=>{
+      const content=line.trimStart(), continued=parens>0, wasQuoted=!!quote;
+      const block=continued||wasQuoted?"":blockType(content);
+      if(block==="FIM"||block==="SENAO")depth=Math.max(0,depth-1);
+      const formatted=wasQuoted||!content?line:" ".repeat((depth+(continued?1:0))*4)+content;
+      if(block==="SE"||block==="SENAO")depth++;
+      for(let i=0;i<content.length;i++){
+        const c=content[i],next=content[i+1];
+        if(quote){if(c==="\\"&&(next===quote||next==="\\")){i++;continue;}if(c===quote){if(next===quote)i++;else quote="";}continue;}
+        if(c==="/"&&next==="/")break;
+        if(c==="'"||c==='"')quote=c;
+        else if(c==="(")parens++;
+        else if(c===")")parens=Math.max(0,parens-1);
+      }
+      return formatted;
+    }).join("\n");
+  }
+  function indentAt(ctx,pos){
+    const line=ctx.lineAt(pos);
+    if(line.from===0)return 0;
+    let prev=ctx.lineAt(line.from-1);
+    while(!prev.text.trim()&&prev.from>0)prev=ctx.lineAt(prev.from-1);
+    const top=blockType(prev.text),current=blockType(line.text);
+    return Math.max(0,ctx.lineIndent(prev.from)+(["SE","SENAO"].includes(top)?4:0)-(["FIM","SENAO"].includes(current)?4:0));
+  }
+  function allOccurrences(v){
+    const state=v.state,main=state.selection.main;
+    const range=main.empty?state.wordAt(main.head):main;
+    if(!range)return false;
+    const single=state.update({selection:range}).state;
+    return CM.selectSelectionMatches({state:single,dispatch:tr=>v.dispatch({selection:tr.newSelection,userEvent:"select.search.matches"})});
+  }
   function mount(source,{native=root.SEBridge.nativeTextarea(source),catalog=null,settings={}}={}){
     if(root.SEIDE.instance)return root.SEIDE.instance;
     const opts=config(settings), start=native.read();
@@ -32,6 +68,15 @@
       .ghost{color:#777d88;opacity:.8;pointer-events:none;font-style:normal}
       .parameter-hint{font-size:.8em;color:#8c939e;padding-left:12px;pointer-events:none}
       .cm-scroller .cm-line{padding-left:8px}
+      .cm-panels.cm-panels-top{background:transparent;border:0}
+      .cm-search{width:fit-content;max-width:100%;margin:5px 8px 2px auto;padding:6px 26px 6px 7px!important;border:1px solid #ffffff20;border-radius:5px;background:#292b30;color:#dce0e6;font:12px system-ui,sans-serif}
+      .cm-search .cm-textfield,.cm-search .cm-button{font:inherit;color:inherit;background:#202124;border:1px solid #ffffff20;border-radius:3px;padding:4px 6px;margin:2px}
+      .cm-search .cm-button:hover{background:#ffffff18}
+      .cm-search label{white-space:nowrap}
+      .cm-search input[type=checkbox]{accent-color:#8ac9c1}
+      .editor:not(.replace-open) .cm-search :is(br,[name=replace],[name=replaceAll]){display:none}
+      .cm-selectionMatch{background:#8ac9c125!important;outline:1px solid #8ac9c13e}
+      .cm-foldGutter .cm-gutterElement{padding:0 2px;color:#777d88;cursor:pointer}
     `;
     shadow.append(style,container);
     const header=document.createElement("header"), host=document.createElement("div"), error=document.createElement("div");
@@ -45,7 +90,7 @@
     let view,bridge,closed=false,idx=0,choice=0,commands=[],variables=[],indexTimer,saved=start;
     const showError=e=>{error.textContent=e||"";error.hidden=!e;};
     const lockComp=new CM.Compartment();
-    const stream=CM.StreamLanguage.define({token(s){
+    const stream=CM.StreamLanguage.define({languageData:{commentTokens:{line:"//"},indentOnInput:/^\s*(?:SENAO|FIM)$/i},token(s){
       if(s.eatSpace())return null;
       if(s.match("//")){s.skipToEnd();return "comment";}
       if(s.match(/^(?:'[^']*'?|"[^"]*"?)/))return "string";
@@ -95,7 +140,7 @@
     }
     let dismissed=null;
     const origCurrent=current;
-    function snippet(){if(!opts.snippets||bridge.busy)return false;const p=view.state.selection.main,line=view.state.doc.lineAt(p.head),cmd=line.text.trim().toLowerCase();if(!p.empty||p.head!==line.to||!["hide","show","disable"].includes(cmd))return false;
+    function snippet(){if(!opts.snippets||bridge.busy||view.state.selection.ranges.length!==1)return false;const p=view.state.selection.main,line=view.state.doc.lineAt(p.head),cmd=line.text.trim().toLowerCase();if(!p.empty||p.head!==line.to||!["hide","show","disable"].includes(cmd))return false;
       try{const value=S.generate(catalog,cmd);view.dispatch({changes:{from:line.from,to:line.to,insert:value},selection:{anchor:line.from+value.length},userEvent:"input"});showError("");}catch(e){showError(e.message);}return true;}
     function wordFunction(){const p=view.state.selection.main,line=view.state.doc.lineAt(p.head),rel=p.head-line.from;const token=[...line.text.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?=\s*\()/g)].find(m=>rel>=m.index&&rel<=m.index+m[0].length);
       return token&&L.definitions[token[0].toUpperCase()]?{name:token[0],from:line.from+token.index}:null;}
@@ -114,12 +159,53 @@
     }
     function leaving(e){if(!closed&&(bridge?.busy||view.state.doc.toString()!==saved)){e.preventDefault();e.returnValue="";}}
     function editorDirty(){return view.state.doc.toString()!==saved;}
+    function formatDocument(v){
+      if(v.state.readOnly||bridge.busy)return false;
+      const lines=formatIndent(v.state.doc.toString()).split("\n"), changes=[];
+      for(let i=0;i<lines.length;i++){
+        const line=v.state.doc.line(i+1);
+        if(line.text===lines[i])continue;
+        changes.push({from:line.from,to:line.from+leading(line.text).length,insert:leading(lines[i])});
+      }
+      if(changes.length)v.dispatch({changes,userEvent:"input.format",annotations:CM.isolateHistory.of("full")});
+      return true;
+    }
+    function openSearch(replace=false){
+      host.classList.toggle("replace-open",replace);
+      return CM.openSearchPanel(view);
+    }
+    const editKeys=[
+      ["Mod-d","Selecionar próxima ocorrência","Ctrl+D",CM.selectNextOccurrence],
+      ["Mod-Shift-l","Selecionar todas as ocorrências","Ctrl+Shift+L",allOccurrences],
+      ["Mod-F2","Selecionar todas as ocorrências da palavra","Ctrl+F2",allOccurrences],
+      ["Mod-Alt-ArrowUp","Adicionar cursor acima","Ctrl+Alt+↑",CM.addCursorAbove],
+      ["Mod-Alt-ArrowDown","Adicionar cursor abaixo","Ctrl+Alt+↓",CM.addCursorBelow],
+      ["Alt-ArrowUp","Mover linha acima","Alt+↑",CM.moveLineUp],
+      ["Alt-ArrowDown","Mover linha abaixo","Alt+↓",CM.moveLineDown],
+      ["Shift-Alt-ArrowUp","Duplicar linha acima","Shift+Alt+↑",CM.copyLineUp],
+      ["Shift-Alt-ArrowDown","Duplicar linha abaixo","Shift+Alt+↓",CM.copyLineDown],
+      ["Mod-Shift-k","Excluir linha","Ctrl+Shift+K",CM.deleteLine],
+      ["Mod-l","Selecionar linha","Ctrl+L",CM.selectLine],
+      ["Mod-Enter","Inserir linha abaixo","Ctrl+Enter",CM.insertBlankLine],
+      ["Mod-]","Aumentar indentação","Ctrl+]",CM.indentMore],
+      ["Mod-[","Diminuir indentação","Ctrl+[",CM.indentLess],
+      ["Shift-Alt-f","Formatar regra","Shift+Alt+F",formatDocument],
+      ["Mod-/","Alternar comentário de linha","Ctrl+/",CM.toggleLineComment],
+      ["Mod-z","Desfazer","Ctrl+Z",CM.undo],
+      ["Mod-y","Refazer","Ctrl+Y",CM.redo],
+      ["Mod-Shift-z","Refazer","Ctrl+Shift+Z",CM.redo]
+    ];
     const shortcuts=[
       {key:"Mod-k",run:()=>{openPalette();return true;}},
+      {key:"Mod-Shift-p",run:()=>{openPalette();return true;},preventDefault:true},
+      {key:"Mod-f",run:()=>openSearch(false),scope:"editor search-panel",preventDefault:true},
+      {key:"Mod-h",run:()=>openSearch(true),scope:"editor search-panel",preventDefault:true},
+      {key:"Mod-g",run:CM.gotoLine,preventDefault:true},
+      ...editKeys.map(([key,,,run])=>({key,run,preventDefault:true})),
       {key:"ArrowDown",run:()=>choose(1)},{key:"ArrowUp",run:()=>choose(-1)},{key:"ArrowRight",run:accept},
-      {key:"Escape",run:()=>{if(!palette.hidden){hidePalette();return true;}const a=current(view.state);if(!a.values.length)return false;dismissed=view.state.selection.main.head;view.dispatch({});return true;}},
+      {key:"Escape",run:()=>{if(!palette.hidden){hidePalette();return true;}if(CM.closeSearchPanel(view))return true;if(view.state.selection.ranges.length>1)return CM.simplifySelection(view);const a=current(view.state);if(!a.values.length)return false;dismissed=view.state.selection.main.head;view.dispatch({});return true;}},
       {key:"Tab",run:()=>snippet()||jump(1)},{key:"Shift-Tab",run:()=>jump(-1)},
-      {key:"Enter",run:()=>{const sel=view.state.selection.main;if(!sel.empty&&native.dialog){return openFunction();}return false;}}
+      {key:"Enter",run:()=>{const sel=view.state.selection.main;if(view.state.selection.ranges.length===1&&!sel.empty&&native.dialog){return openFunction();}return false;}}
     ];
     // Escape suppression is scoped to one document state and cursor.
     function update(u){
@@ -145,10 +231,10 @@
       }
     },{decorations:v=>v.decorations});
     const guardKey=shortcuts.map(k=>["ArrowDown","ArrowUp","ArrowRight"].includes(k.key)?{...k,run:v=>dismissed===v.state.selection.main.head?false:k.run(v)}:k);
-    const extensions=[CM.history(),CM.drawSelection(),CM.keymap.of([...guardKey,...CM.defaultKeymap,...CM.historyKeymap,...CM.searchKeymap,...CM.foldKeymap,CM.indentWithTab]),stream,CM.syntaxHighlighting(highlight),GhostSafe,CM.EditorView.updateListener.of(update),
+    const extensions=[CM.history(),CM.drawSelection(),CM.EditorState.allowMultipleSelections.of(true),CM.EditorView.clickAddsSelectionRange.of(e=>e.altKey&&!e.ctrlKey&&!e.metaKey),CM.highlightActiveLine(),CM.highlightSelectionMatches({highlightWordAroundCursor:true,wholeWords:true,minSelectionLength:2}),CM.bracketMatching(),CM.search({top:true}),CM.indentUnit.of("    "),CM.indentOnInput(),CM.EditorState.phrases.of({"Find":"Localizar","Replace":"Substituir","next":"Próximo","previous":"Anterior","all":"Todos","match case":"Aa","regexp":".*","by word":"Palavra","replace":"Substituir","replace all":"Substituir tudo","close":"Fechar","Go to line":"Ir para linha","go":"Ir"}),CM.keymap.of([...guardKey,...CM.defaultKeymap,...CM.historyKeymap,...CM.searchKeymap,...CM.foldKeymap,CM.indentWithTab]),stream,CM.syntaxHighlighting(highlight),GhostSafe,CM.EditorView.updateListener.of(update),
       CM.EditorView.theme({"&":{backgroundColor:opts.background,color:opts.foreground},".cm-content":{caretColor:opts.foreground,padding:"12px 0"},".cm-gutters":{backgroundColor:opts.background,color:"#777d88",border:"none"},".cm-activeLine":{backgroundColor:"#ffffff08"},".cm-cursor":{borderLeftColor:opts.foreground},".cm-selectionBackground":{backgroundColor:"#525663 !important"}},{dark:true}),
       lockComp.of([CM.EditorState.readOnly.of(false),CM.EditorView.editable.of(true)]),
-      CM.indentService.of((ctx,pos)=>{const prev=ctx.state.doc.lineAt(Math.max(0,pos-1));return /^\s*SE\s*\(/i.test(prev.text)?prev.text.match(/^\s*/)[0].length+4:null;}),
+      CM.indentService.of(indentAt),
       CM.foldService.of((state,from,to)=>{const line=state.doc.lineAt(from);if(!/^\s*SE\s*\(/i.test(line.text))return null;let depth=1;for(let i=line.number+1;i<=state.doc.lines;i++){const l=state.doc.line(i);if(/^\s*SE\s*\(/i.test(l.text))depth++;if(/^\s*FIM\b/i.test(l.text)&&!--depth)return {from:line.to,to:l.from};}return null;}),
       CM.EditorView.domEventHandlers({keydown:(e)=>{
         if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==="s"){
@@ -156,25 +242,28 @@
           if(native.save)run("save",e.shiftKey);else showError("Salvamento nativo não homologado. Use Arquivo > Voltar ao original.");
           return true;
         }return false;
-      },click:(e,v)=>{if(!native.dialog||bridge?.busy||e.button!==0)return false;const click=v.posAtCoords({x:e.clientX,y:e.clientY});if(click==null)return false;const line=v.state.doc.lineAt(click);const f=[...line.text.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?=\s*\()/g)].find(m=>click-line.from>=m.index&&click-line.from<m.index+m[0].length);if(f&&L.definitions[f[0].toUpperCase()]){run("dialog",{name:f[0],from:line.from+f.index});return true;}return false;}})
+      },click:(e,v)=>{if(!native.dialog||bridge?.busy||e.button!==0||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||v.state.selection.ranges.length>1||!v.state.selection.main.empty)return false;const click=v.posAtCoords({x:e.clientX,y:e.clientY});if(click==null)return false;const line=v.state.doc.lineAt(click);const f=[...line.text.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?=\s*\()/g)].find(m=>click-line.from>=m.index&&click-line.from<m.index+m[0].length);if(f&&L.definitions[f[0].toUpperCase()]){run("dialog",{name:f[0],from:line.from+f.index});return true;}return false;}})
     ];
-    if(opts.lines)extensions.push(CM.lineNumbers());
+    if(opts.lines)extensions.push(CM.lineNumbers(),CM.highlightActiveLineGutter(),CM.foldGutter());
     view=new CM.EditorView({state:CM.EditorState.create({doc:start,extensions}),parent:host,root:shadow});
     bridge=new root.SEBridge.Bridge(native,{read:()=>view.state.doc.toString(),write:text=>view.dispatch({changes:{from:0,to:view.state.doc.length,insert:text},userEvent:"input.native"}),lock:yes=>view.dispatch({effects:lockComp.reconfigure([CM.EditorState.readOnly.of(yes),CM.EditorView.editable.of(!yes)])})});
     window.addEventListener("beforeunload",leaving);
     function actions(){return [
-      ["Salvar","Arquivo",()=>run("save",false),!native.save||bridge.busy],
-      ["Salvar e sair","Arquivo",()=>run("save",true),!native.save||bridge.busy],
+      ["Salvar","Arquivo",()=>run("save",false),!native.save||bridge.busy,"Ctrl+S"],
+      ["Salvar e sair","Arquivo",()=>run("save",true),!native.save||bridge.busy,"Ctrl+Shift+S"],
       ["Verificar erros","Arquivo",()=>run("validate"),!native.validate||bridge.busy],
       ["Voltar ao original","Arquivo",()=>run("return"),bridge.busy],
-      ["Localizar e substituir","Editar",()=>CM.openSearchPanel(view),bridge.busy],
+      ["Localizar","Editar",()=>openSearch(false),bridge.busy,"Ctrl+F"],
+      ["Substituir","Editar",()=>openSearch(true),bridge.busy,"Ctrl+H"],
+      ["Ir para linha","Navegar",()=>CM.gotoLine(view),bridge.busy,"Ctrl+G"],
+      ...editKeys.filter(([key])=>!["Mod-F2","Mod-Shift-z"].includes(key)).map(([,label,hint,run])=>[label,"Editar",()=>run(view),bridge.busy,hint]),
       ["Próximo SE","Navegar",()=>navigate(1),bridge.busy],["SE anterior","Navegar",()=>navigate(-1),bridge.busy],
       ...Object.entries(L.definitions).map(([name,[cat]])=>[name,cat,()=>insertFunction(name),bridge.busy])
     ];}
     function navigate(dir){const lines=[];for(let i=1;i<=view.state.doc.lines;i++){const l=view.state.doc.line(i);if(/^\s*SE\s*\(/i.test(l.text))lines.push(l.from);}const p=view.state.selection.main.head,n=dir>0?lines.find(x=>x>p):lines.filter(x=>x<p).at(-1);if(n!=null)view.dispatch({selection:{anchor:n},scrollIntoView:true});view.focus();}
     function hidePalette(){palette.hidden=true;view.focus();}
     function openPalette(category=""){if(bridge.busy)return;palette.hidden=false;input.value="";select.value=category;choice=0;render();input.focus();}
-    function render(){if(palette.hidden)return;const q=input.value.trim().toUpperCase();commands=actions().filter(x=>(!select.value||x[1]===select.value)&&x[0].toUpperCase().includes(q));choice=Math.min(choice,Math.max(0,commands.length-1));results.replaceChildren();commands.forEach((x,i)=>{const b=document.createElement("button"),label=document.createElement("span"),tag=document.createElement("small");label.textContent=x[0];tag.textContent=x[1];b.append(label,tag);b.disabled=x[3];b.setAttribute("aria-selected",String(i===choice));b.onclick=()=>{hidePalette();x[2]();};results.append(b);});}
+    function render(){if(palette.hidden)return;const q=input.value.trim().toUpperCase();commands=actions().filter(x=>(!select.value||x[1]===select.value)&&x[0].toUpperCase().includes(q));choice=Math.min(choice,Math.max(0,commands.length-1));results.replaceChildren();commands.forEach((x,i)=>{const b=document.createElement("button"),label=document.createElement("span"),tag=document.createElement("small");label.textContent=x[0];tag.textContent=x[4]||x[1];b.append(label,tag);b.disabled=x[3];b.setAttribute("aria-selected",String(i===choice));b.onclick=()=>{hidePalette();x[2]();};results.append(b);});}
     for(const label of ["","Arquivo","Editar","Navegar",...new Set(Object.values(L.definitions).map(x=>x[0]))]){const option=document.createElement("option");option.value=label;option.textContent=label||"Todas";select.append(option);}
     input.addEventListener("input",()=>{choice=0;render();});select.addEventListener("change",()=>{choice=0;render();});
     palette.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();hidePalette();}else if(["ArrowDown","ArrowUp"].includes(e.key)&&e.target===input){e.preventDefault();choice=(choice+(e.key==="ArrowDown"?1:-1)+commands.length)%Math.max(1,commands.length);render();results.children[choice]?.scrollIntoView({block:"nearest"});}else if(e.key==="Enter"&&e.target===input){e.preventDefault();const a=commands[choice];if(a&&!a[3]){hidePalette();a[2]();}}});
@@ -183,5 +272,5 @@
     variables=[...new Set([...start.matchAll(/^\s*([A-Za-z_]\w*)\s*=/gm)].map(m=>m[1]))].slice(0,500);
     const instance={view,bridge,run,destroy,openPalette,editorDirty,config:opts};root.SEIDE.instance=instance;return instance;
   }
-  root.SEIDE={mount,config,defaults,instance:null};
+  root.SEIDE={mount,config,defaults,formatIndent,indentAt,allOccurrences,instance:null};
 })(globalThis);

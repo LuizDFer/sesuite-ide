@@ -1,34 +1,43 @@
-✔ manifest uses only user-initiated activeTab, local preferences, no hosts (2.386915ms)
-✔ unknown and ambiguous editors are not injected (4.481862ms)
-✔ a single known frame gets only packaged scripts (1.660013ms)
-✔ click with mounted editor requests return instead of reinjection (1.499282ms)
-✔ nested, required, IDs, snippets (3.203221ms)
-✔ no heuristic of necessity; no partial snippets (0.761634ms)
-✔ unknown revision and duplicate IDs fail closed (0.379199ms)
-✔ no guessed parent with missing geometry (0.384698ms)
-✔ list fallback only with confirmed reference + display column (0.711248ms)
-✔ context and case (3.128488ms)
-✔ roundtrip data, unicode, quotes, multiline (4.111435ms)
-✔ duplicate while pending (0.341533ms)
-✔ failed save preserves and permits explicit retry (0.329555ms)
-✔ truncated write suppresses save (3.656952ms)
-✔ external edit never overwritten (0.233661ms)
-✔ dialog success, cancel, failure (0.244036ms)
-✔ unknown commands do not modify state (0.069814ms)
-✔ cancelled dialog with changed native value never overwrites IDE (0.132639ms)
-✔ failed dialog with partial mutation never overwrites IDE (0.135403ms)
-✔ verified signatures insert delimiters, zero arguments and known table (0.366159ms)
-✔ function acceptance, single slot advance and no duplication (0.714954ms)
-✔ operations add commas and filter duplicates and incompatible actions (0.558378ms)
-✔ literal/comments/unknown calls and mismatched tables do not suggest destructive substitutions (0.437727ms)
-✔ scanner respects semicolons and parens inside quoted strings and two calls (0.45269ms)
-✔ ACAO fill adds one expression per confirmed column on Tab (0.17931ms)
-✔ VALORLISTA context limits displayed columns to chosen relationship (0.248303ms)
-ℹ tests 26
+
+> sesuite-ide@0.3.0 test
+> node --test tests/test_core.cjs tests/test_activation.cjs
+
+✔ manifest uses only user-initiated activeTab, local preferences, no hosts (1.50726ms)
+✔ unknown and ambiguous editors are not injected (2.147267ms)
+✔ a single known frame gets only packaged scripts (0.672728ms)
+✔ click with mounted editor requests return instead of reinjection (0.489491ms)
+✔ nested, required, IDs, snippets (1.864861ms)
+✔ no heuristic of necessity; no partial snippets (0.500958ms)
+✔ unknown revision and duplicate IDs fail closed (0.25783ms)
+✔ no guessed parent with missing geometry (0.185811ms)
+✔ list fallback only with confirmed reference + display column (0.337301ms)
+✔ context and case (1.807914ms)
+✔ roundtrip data, unicode, quotes, multiline (5.156028ms)
+✔ duplicate while pending (0.25085ms)
+✔ failed save preserves and permits explicit retry (0.186352ms)
+✔ truncated write suppresses save (0.203948ms)
+✔ external edit never overwritten (0.228776ms)
+✔ dialog success, cancel, failure (0.167584ms)
+✔ unknown commands do not modify state (0.068213ms)
+✔ cancelled dialog with changed native value never overwrites IDE (0.083887ms)
+✔ failed dialog with partial mutation never overwrites IDE (0.077017ms)
+✔ verified signatures insert delimiters, zero arguments and known table (0.261967ms)
+✔ function acceptance, single slot advance and no duplication (1.270562ms)
+✔ operations add commas and filter duplicates and incompatible actions (0.285922ms)
+✔ literal/comments/unknown calls and mismatched tables do not suggest destructive substitutions (0.25158ms)
+✔ scanner respects semicolons and parens inside quoted strings and two calls (0.187213ms)
+✔ ACAO fill adds one expression per confirmed column on Tab (0.163908ms)
+✔ VALORLISTA context limits displayed columns to chosen relationship (0.149987ms)
+✔ formatter indents nested SE and SENAO without modifying rule tokens (0.392564ms)
+✔ formatter leaves multiline string bytes and non-structural keywords intact (0.079801ms)
+✔ multi-cursor selection commands operate on real CodeMirror state (7.87411ms)
+✔ copy/move/select line commands operate on real CodeMirror state (0.7934ms)
+✔ automatic SE and FIM indentation using real CodeMirror indentation context (35.831255ms)
+ℹ tests 31
 ℹ suites 0
-ℹ pass 26
+ℹ pass 31
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 176.681692
+ℹ duration_ms 200.097715

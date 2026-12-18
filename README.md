@@ -1,9 +1,34 @@
-# SESuite IDE — 0.2.0 alpha
+# SESuite IDE — 0.3.0 alpha
 
-Segundo incremento experimental: autocomplete por assinatura. **O laboratório é funcional, mas a extensão não está homologada no SESuite real. Não substituir a Smart Tools 0.3 em produção.**
+Terceiro incremento experimental: atalhos e edição no padrão VS Code para Windows. **O laboratório é local, mas a extensão não está homologada no SESuite real. Não substituir a Smart Tools 0.3 em produção.**
 
 ## Experimentar em casa
 Extraia o ZIP e abra `tests/lab.html` em Chrome/Edge. Este é um cenário fictício, sem conexão à empresa. Teste `hide`, `show`, `disable` + Tab, Ctrl+K, Ctrl+S, Ctrl+Shift+S, navegação e autocomplete inline (setas cima/baixo, direita para completar). Clique em uma função ou selecione o nome e Enter para o diálogo simulado. Os salvamentos ficam somente na memória da página.
+
+## Atalhos de edição (0.3)
+| Atalho | Comando |
+| --- | --- |
+| Ctrl+D / Ctrl+Shift+L / Ctrl+F2 | Próxima ocorrência / todas as ocorrências / todas as ocorrências da palavra |
+| Alt+clique / Ctrl+Alt+↑ / ↓ | Múltiplos cursores |
+| Alt+↑ / ↓ | Mover linha |
+| Shift+Alt+↑ / ↓ | Duplicar linha |
+| Ctrl+Shift+K | Excluir linha |
+| Ctrl+L | Selecionar linha |
+| Ctrl+Enter | Inserir linha abaixo |
+| Ctrl+] / Ctrl+[ | Aumentar / diminuir indentação |
+| Shift+Alt+F | Formatar indentação da regra |
+| Ctrl+/ | Alternar comentário de linha (//) |
+| Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z | Desfazer / refazer |
+| Ctrl+F / Ctrl+H | Localizar / substituir (painel superior compacto) |
+| F3 / Shift+F3 | Próxima / anterior ocorrência da busca |
+| Ctrl+G | Ir para linha |
+| Ctrl+Shift+[ / Ctrl+Shift+] | Recolher / expandir bloco SE |
+| Ctrl+Shift+P ou Ctrl+K | Paleta de comandos |
+| Ctrl+S / Ctrl+Shift+S | Salvar / salvar e sair (apenas no laboratório até homologação) |
+
+Os comandos também podem ser encontrados na paleta; o navegador pode reservar atalhos como Ctrl+L e Ctrl+H. Mantidos Ctrl+K e Ctrl+Shift+S conforme o fluxo do SESuite, diferentes dos padrões do VS Code. Tab navega nos argumentos e expande snippets antes de indentar. A formatação altera somente espaços iniciais, usa quatro espaços, trata SE/SENAO/FIM e conserva o conteúdo de strings multilinha. Não valida a pseudolinguagem no compilador real. A busca usa o componente nativo do CodeMirror reposicionado e traduzido; não foi redesenhada integralmente. Referência: https://code.visualstudio.com/docs/reference/default-keybindings.
+
+Validação 0.3: 31 testes Node passaram; a suíte ampliada de navegador está preparada mas não foi executada, pois o Chromium local estava ausente e seu download indisponível. O resultado de navegador em `tests/browser-results.txt` é o histórico da 0.2.0. Testar manualmente no laboratório antes de usar esta alfa.
 
 ## Autocomplete por assinatura (0.2)
 - Aceitar um nome de função com seta direita ou pela paleta insere a chamada completa com aspas, ponto e vírgula e parênteses; o cursor entra no primeiro argumento por preencher.
@@ -24,7 +49,7 @@ A instalação usa activeTab, scripting e storage (preferências); não solicita
 - `npm ci && npm run build && npm test`: reproduzir bundle/testes Node. Para teste browser, instalar Playwright Python com Chromium e rodar `python tests/test_browser.py`. Usar CHROMIUM_BIN para indicar navegador disponível. Sem dependências de execução remotas na extensão.
 
 ## Decisões
-- CodeMirror 6 local, estilo discreto, ghost text, sem indicadores visuais de atalhos.
+- CodeMirror 6 local, estilo discreto, ghost text, sem indicadores visuais de atalhos durante a edição; os comandos mostram atalhos na paleta.
 - Bridge com estado único ativo, comparação do conteúdo antes de operações nativas, bloqueio de concorrência e retorno explícito.
 - `hide`/`disable`: todos os fieldsets confirmados, ações concatenadas com E. `show`: blocos SE separados, sem SENAO, NULO nem x=0; obrigatório confirmado (fgrequired=1), preferência por campo sobre lista, associação por geometria estrita, lista apenas com relacionamento e coluna exibida conhecidos. Sem garantia de que a obrigatoriedade está vigente em todas as atividades; campo automático não inferido. Incompletude bloqueia todo o snippet.
 - Sem snippet `load`: regra ainda será refinada em conjunto.
@@ -38,4 +63,4 @@ A instalação usa activeTab, scripting e storage (preferências); não solicita
 - https://github.com/brayanspagnol/sesuite-mcp/blob/main/src/sesuite_mcp/form_patch.py — geometria de caixas. Esta implementação usa inclusão integral e recusa sobreposição ambígua.
 - https://codemirror.net/docs/ — biblioteca de edição. Dependências com versões fixadas e licenças em THIRD-PARTY-LICENSES.txt.
 
-Confira core-results.txt e browser-results.txt em tests/ para resultados executados localmente. Os testes não demonstram compatibilidade com uma instalação corporativa real nem medem tempo de resposta do servidor.
+Confira core-results.txt em tests/ para os resultados da 0.3.0, e browser-results.txt para o histórico da 0.2.0. Os testes não demonstram compatibilidade com uma instalação corporativa real nem medem tempo de resposta do servidor.

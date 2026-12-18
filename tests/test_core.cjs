@@ -87,3 +87,47 @@ test("VALORLISTA context limits displayed columns to chosen relationship",()=>{
   a.deepEqual(L.suggest(s,c,[],pos).values,["nome"]);
   a.deepEqual(L.suggest("VALORLISTA('tab';'unknown';'",c).values,[]);
 });
+
+require("../extension/codemirror.js");
+require("../extension/editor.js");
+const CM=globalThis.SECodeMirror,IDE=globalThis.SEIDE;
+test("formatter indents nested SE and SENAO without modifying rule tokens",()=>{
+  const original="SE(ativ = 'A')\nx = 1\nSE(ativ = 'B')\nx = 2\nSENAO\nx = 3\nFIM\nFIM";
+  const formatted="SE(ativ = 'A')\n    x = 1\n    SE(ativ = 'B')\n        x = 2\n    SENAO\n        x = 3\n    FIM\nFIM";
+  a.equal(IDE.formatIndent(original),formatted);
+  a.equal(IDE.formatIndent(formatted),formatted);
+});
+test("formatter leaves multiline string bytes and non-structural keywords intact",()=>{
+  const original="SE(VERDADEIRO)\n  texto = 'SE\n    FIM\n   SENAO'\n// FIM\nSEQUENCIA = 1\nFIM";
+  a.equal(IDE.formatIndent(original),"SE(VERDADEIRO)\n    texto = 'SE\n    FIM\n   SENAO'\n    // FIM\n    SEQUENCIA = 1\nFIM");
+});
+function commandState(doc,anchor){
+  let state=CM.EditorState.create({doc,selection:{anchor},extensions:[CM.EditorState.allowMultipleSelections.of(true),CM.history(),CM.indentUnit.of("    ")]});
+  const v={get state(){return state},dispatch(tr){state=(tr.state?tr:state.update(tr)).state}};
+  return v;
+}
+test("multi-cursor selection commands operate on real CodeMirror state",()=>{
+  const v=commandState("abc = 1\nabc = 2\nabc = 3",1);
+  a.equal(CM.selectNextOccurrence(v),true);
+  a.equal(CM.selectNextOccurrence(v),true);
+  a.equal(v.state.selection.ranges.length,2);
+  a.equal(IDE.allOccurrences(v),true);
+  a.equal(v.state.selection.ranges.length,3);
+  v.dispatch(v.state.update(v.state.replaceSelection("novo")));
+  a.equal(v.state.doc.toString(),"novo = 1\nnovo = 2\nnovo = 3");
+});
+test("copy/move/select line commands operate on real CodeMirror state",()=>{
+  const v=commandState("abc\ndef",1);
+  a.equal(CM.copyLineDown(v),true);a.equal(v.state.doc.toString(),"abc\nabc\ndef");
+  a.equal(CM.moveLineDown(v),true);a.equal(v.state.doc.toString(),"abc\ndef\nabc");
+  a.equal(CM.selectLine(v),true);a.equal(v.state.selection.main.from,8);
+});
+test("automatic SE and FIM indentation using real CodeMirror indentation context",async()=>{
+  const {IndentContext}=await import("@codemirror/language");
+  const {EditorState}=await import("@codemirror/state");
+  const state=EditorState.create({doc:"SE(VERDADEIRO)\n    x = 1\n    FIM"});
+  a.equal(IDE.indentAt(new IndentContext(state),state.doc.line(2).from),4);
+  a.equal(IDE.indentAt(new IndentContext(state),state.doc.line(3).from),0);
+  const before=EditorState.create({doc:"SE(VERDADEIRO)"});
+  a.equal(IDE.indentAt(new IndentContext(before,{simulateBreak:before.doc.length}),before.doc.length),4);
+});
