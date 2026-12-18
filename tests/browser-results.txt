@@ -1,0 +1,33 @@
+PASS inline function signature
+PASS group: fields, presets, comma, semicolons, next slot
+PASS VALORCAMPO confirmed table and column
+PASS automatic comma between individual actions
+PASS graphic actions do not suggest unsupported Recarregar
+PASS zero parameter function
+PASS single parameter function
+PASS ACAO positional labels and dynamic fill parameter
+PASS no destructive completion inside a function name
+PASS existing parentheses not duplicated
+PASS complete function undo
+PASS inline cycle
+PASS enter clears
+PASS escape clears
+PASS context fieldset
+PASS context column
+PASS context operation
+PASS snippet hide
+PASS snippet show
+PASS snippet disable
+PASS palette keyboard
+PASS palette uses signatures
+PASS native save exact
+PASS failed save
+PASS double save
+PASS native dialog writes back
+PASS dialog cancel
+Local 5000 lines, dispatch + next frame p95=16.90 ms; max=17.10 ms
+PASS 5000 lines
+PASS save and exit
+PASS unverified native: save blocked and explicit transfer
+PASS zero HTTP requests and zero JS page errors
+31 browser checks passed
