@@ -137,7 +137,7 @@ with sync_playwright() as p:
     assert len(ranges())==2,ranges()
     page.keyboard.insert_text("xyz");assert source()=="xyz = 1\nxyz = 2\nabc = 3"
     press("Escape");assert len(ranges())==1;ok("Ctrl+D multi-selection, edit and escape")
-    set_text("abc = 1\nabc = 2\nabc = 3");cursor(1);press("Control+Shift+l")
+    set_text("abc = 1\nabc = 2\nabc = 3");cursor(1);press("Control+Shift+L")
     assert len(ranges())==3,ranges();page.keyboard.insert_text("novo");assert source()=="novo = 1\nnovo = 2\nnovo = 3"
     ok("Ctrl+Shift+L selects all occurrences")
     set_text("aaa\nbbb\nccc");cursor(1);press("Control+Alt+ArrowDown")
@@ -145,14 +145,14 @@ with sync_playwright() as p:
     ok("Ctrl+Alt+Down adds cursor")
     set_text("abc\ndef");cursor(1);press("Shift+Alt+ArrowDown");assert source()=="abc\nabc\ndef",source()
     press("Alt+ArrowDown");assert source()=="abc\ndef\nabc",source()
-    press("Control+Shift+k");assert source()=="abc\ndef",source();ok("duplicate, move, delete line")
+    press("Control+Shift+K");assert source()=="abc\ndef",source();ok("duplicate, move, delete line")
     set_text("abc\ndef");cursor(1);press("Control+l");assert ranges()==[[0,4]],ranges()
     press("Escape");cursor(1);press("Control+]");assert source()=="    abc\ndef";press("Control+[");assert source()=="abc\ndef"
     ok("select and indent line")
     set_text("x = 1");press("Control+/");assert source().startswith("//"),source()
     press("Control+/");assert source()=="x = 1",source();ok("toggle line comment")
     set_text("SE(ativ = 'A')\nx = 1\nSE(ativ = 'B')\nx = 2\nSENAO\nx = 3\nFIM\nFIM")
-    press("Shift+Alt+f")
+    press("Shift+Alt+F")
     expected="SE(ativ = 'A')\n    x = 1\n    SE(ativ = 'B')\n        x = 2\n    SENAO\n        x = 3\n    FIM\nFIM"
     assert source()==expected,source();press("Control+z");assert "\n    x = 1" not in source()
     press("Control+y");assert source()==expected;ok("format nested rule, undo, redo")
@@ -173,7 +173,7 @@ with sync_playwright() as p:
     set_text("aaa\nbbb\nccc");cursor(0);press("Control+g")
     page.locator(".cm-goto-line input").fill("3");press("Enter")
     assert ranges()[0][0]==8,ranges();ok("Ctrl+G goes to line")
-    press("Control+Shift+p");assert page.get_by_role("searchbox").is_visible();press("Escape");ok("VS Code command palette shortcut")
+    press("Control+Shift+P");assert page.get_by_role("searchbox").is_visible();press("Escape");ok("VS Code command palette shortcut")
     set_text("x = 'rascunho ç'\n");press("Control+k");assert page.get_by_role("searchbox").is_visible();page.get_by_role("searchbox").fill("Salvar");assert page.get_by_role("button",name="Salvar Ctrl+S",exact=True).is_visible();press("Escape");ok("palette keyboard")
     set_text("hora = ");press("Control+k");page.get_by_role("searchbox").fill("HORASERVIDOR");press("Enter")
     assert source()=="hora = HORASERVIDOR()";ok("palette uses signatures")
@@ -188,7 +188,7 @@ with sync_playwright() as p:
     timings=page.evaluate("""async()=>{const out=[];const v=SEIDE.instance.view;for(let i=0;i<50;i++){const t=performance.now();v.dispatch({changes:{from:v.state.doc.length,insert:'x'}});await new Promise(requestAnimationFrame);out.push(performance.now()-t);}return out.sort((a,b)=>a-b)}""")
     print(f"Local 5000 lines, dispatch + next frame p95={timings[47]:.2f} ms; max={timings[-1]:.2f} ms")
     ok("5000 lines")
-    set_text("final");press("Control+Shift+s");page.wait_for_function("!SEIDE.instance");assert page.evaluate("lab.stored")=="final";ok("save and exit")
+    set_text("final");press("Control+Shift+S");page.wait_for_function("!SEIDE.instance");assert page.evaluate("lab.stored")=="final";ok("save and exit")
     # Unverified native path: save is blocked, explicit return transfers text only.
     page.evaluate("SEIDE.mount(document.getElementById('formula'))")
     set_text("rascunho local")
