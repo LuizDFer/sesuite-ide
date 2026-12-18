@@ -184,7 +184,7 @@
       return {prefix,values:filter(values,prefix),kind:"argument",from:pos-prefix.length,to:pos,multi,ctx,hint};
     }
     // Não completar dentro de comentários, texto literal ou chamada desconhecida.
-    if(lex.calls.some(c=>c.open<pos&&pos<=(c.close??lex.comment)))return none();
+    if(lex.calls.some(c=>c.name&&c.name!=="SE"&&c.open<pos&&pos<=(c.close??lex.comment)))return none();
     const before=line.slice(0,pos),after=line.slice(pos);
     const beforeLex=scan(before);
     if(beforeLex.comment<before.length||beforeLex.quoteStart>=0||/^[A-Za-z0-9_]/.test(after))return none();

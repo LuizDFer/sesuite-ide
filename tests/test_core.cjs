@@ -177,3 +177,26 @@ test("search, navigation, controls, tooltips and highlights use selected theme",
   a.equal(theme[".cm-searchMatch.cm-searchMatch-selected"].backgroundColor,cfg.accent+"55");
   a.equal(theme["&.cm-focused .cm-matchingBracket"].backgroundColor,cfg.accent+"25");
 });
+
+test("autocomplete inside SE conditions, never within unknown functions or strings",()=>{
+  const c=S.normalize(fixture(),"r");
+  a.ok(L.suggest("SE(ATIV)",c,[],7).values.includes("ATIVIDADE"));
+  a.deepEqual(L.suggest("SE('ATIV",c).values,[]);
+  a.deepEqual(L.suggest("SE(UNKNOWN(ATIV",c).values,[]);
+});
+test("batch snippets retain outer indentation and blank separators",()=>{
+  const c=S.normalize(fixture(),"r");
+  const show=S.generate(c,"show"),nested=IDE.indentGenerated(show,"    ");
+  a.equal(nested.split("\n").filter(Boolean).length,show.split("\n").filter(Boolean).length);
+  a.match(nested,/^    fdPai/);
+  a.match(nested,/\n    SE\(/);
+  a.match(nested,/\n        x = /);
+  a.match(nested,/\n    FIM\n\n    fdFilho/);
+});
+test("shortcut preferences default to enabled and accept only booleans",()=>{
+  for(const key of ["arrowSuggestions","rightAccept","tabAccept"]){
+    a.equal(IDE.config({})[key],true);
+    a.equal(IDE.config({[key]:false})[key],false);
+    a.equal(IDE.config({[key]:"false"})[key],true);
+  }
+});

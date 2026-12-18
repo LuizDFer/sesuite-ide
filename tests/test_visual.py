@@ -107,8 +107,35 @@ with sync_playwright() as p:
         page.keyboard.press("Escape")
         palette.wait_for(state="hidden")
         print(f"PASS {label} jump to line and palette",flush=True)
+        draft="SE(VERDADEIRO)\n    SE\nFIM"
+        page.evaluate("text=>{const v=SEIDE.instance.view;v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:{anchor:text.indexOf('\\nFIM')}});v.focus()}",draft)
+        ghost=wait_visible(page.locator(".ghost"))
+        assert ghost.inner_text()=="()\n        \n    FIM",repr(ghost.inner_text())
+        assert source()==draft
+        assert css(ghost,"backgroundColor")=="rgba(0, 0, 0, 0)"
+        assert css(ghost,"color")==rgb(config["gutter"])
+        assert css(ghost,"whiteSpace")=="pre"
+        # Range rect identifies the last line of the actual multiline widget, not just its bounding box.
+        ghost_end=ghost.evaluate("""el=>{const r=new Range();r.setStart(el.firstChild,el.textContent.length-3);r.setEnd(el.firstChild,el.textContent.length);const b=r.getBoundingClientRect();return {x:b.x,y:b.y,height:b.height}}""")
+        real_end=page.locator(".cm-line").last.bounding_box()
+        assert ghost_end["y"]<real_end["y"],(ghost_end,real_end)
+        screenshot(page,f"{label}-ghost-block")
+        page.keyboard.press("Tab")
+        assert source()=="SE(VERDADEIRO)\n    SE()\n        \n    FIM\nFIM"
+        assert page.locator(".ghost").count()==0
+        screenshot(page,f"{label}-ghost-accepted")
+        accepted_end=page.locator(".cm-line").nth(3).evaluate("""el=>{const t=el.lastChild, r=new Range();r.selectNodeContents(t);const b=r.getBoundingClientRect();return {x:b.x,y:b.y}}""")
+        assert abs(ghost_end["x"]-accepted_end["x"])<=2,(ghost_end,accepted_end)
+        assert abs(ghost_end["y"]-accepted_end["y"])<=2,(ghost_end,accepted_end)
+        page.evaluate("()=>{const v=SEIDE.instance.view;v.dispatch({changes:{from:0,to:v.state.doc.length,insert:'x = ACAOG'},selection:{anchor:9}});v.focus()}")
+        ghost=wait_visible(page.locator(".ghost"))
+        assert ghost.inner_text()=="RUPO('';'';'')"
+        screenshot(page,f"{label}-ghost-function")
+        page.keyboard.press("Escape")
+        assert page.locator(".ghost").count()==0 and source()=="x = ACAOG"
+        print(f"PASS {label} multiline ghost, aligned FIM, function ghost and dismissal",flush=True)
         assert not errors,errors
         assert not remote,remote
         page.close()
     browser.close()
-print("9 visual checks (3 configurations); screenshots saved; no HTTP requests or page errors.",flush=True)
+print("12 visual checks (3 configurations); screenshots saved; no HTTP requests or page errors.",flush=True)

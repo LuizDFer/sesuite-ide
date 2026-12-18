@@ -56,7 +56,8 @@ with sync_playwright() as p:
         ok("fold, search and goto line theme "+("Dracula" if theme else "default"))
     page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog})")
     set_text("SE")
-    assert ghost.count()==0
+    assert ghost.inner_text()=="()\n    \nFIM",repr(ghost.inner_text())
+    assert source()=="SE"
     press("Tab")
     assert source()=="SE()\n    \nFIM",repr(source())
     assert page.evaluate("SEIDE.instance.view.state.selection.main.head")==3
@@ -69,6 +70,30 @@ with sync_playwright() as p:
     assert source()=="    SE()\n        \n    FIM"
     press("Control+z");assert source()=="    se"
     ok("nested SE snippet and undo")
+    set_text("SE")
+    first=ghost.inner_text()
+    press("ArrowDown");assert ghost.inner_text()=="NAO",ghost.inner_text()
+    press("ArrowUp");assert ghost.inner_text()==first and source()=="SE"
+    press("ArrowRight");assert source()=="SE()\n    \nFIM"
+    press("Control+z");assert source()=="SE"
+    ok("SE multiline preview cycles, right accepts and undo is atomic")
+    set_text("se");press("ArrowDown");press("Tab");assert source()=="SENAO"
+    set_text("SE");press("Escape");assert ghost.count()==0
+    press("ArrowLeft");press("ArrowRight");assert ghost.count()==0 and source()=="SE"
+    press("Control+Space");assert ghost.inner_text()=="()\n    \nFIM"
+    press("Escape");press("Enter");assert source()=="SE\n    " and ghost.count()==0
+    ok("dismissed preview stays dismissed until manual request or edit")
+    set_text("SE(VERDADEIRO)\n    SE");press("Tab")
+    assert source()=="SE(VERDADEIRO)\n    SE()\n        \n    FIM"
+    page.keyboard.insert_text("ATIV");assert ghost.inner_text()=="IDADE('')",ghost.inner_text()
+    press("ArrowRight");press("ArrowRight")
+    assert "SE(ATIVIDADE('Identificador'))" in source()
+    press("Tab");page.keyboard.insert_text("x = 1")
+    assert "\n        x = 1\n    FIM" in source(),repr(source())
+    ok("SE nested condition completion and indented body")
+    set_text("x = ACAOG");press("Tab");assert source()=="x = ACAOGRUPO('';'';'')"
+    page.keyboard.insert_text("fdCon");press("Tab");assert "fdConfeccao" in source()
+    ok("Tab accepts typed function and field suggestions")
     set_text("x = ACAOG")
     assert ghost.inner_text()=="RUPO('';'';'')",ghost.inner_text()
     press("ArrowRight");assert source()=="x = ACAOGRUPO('';'';'')";ok("inline function signature")
@@ -130,6 +155,17 @@ with sync_playwright() as p:
         set_text(cmd);press("Tab");out=source();assert "ACAOITEMGRAFICO" in out and " E ACAOGRUPO" in out
         if cmd=="show":assert "fdComplemento = VALORCAMPO" in out and "SENAO" not in out and "NULO" not in out
         ok("snippet "+cmd)
+        nested="SE(VERDADEIRO)\n    "+cmd
+        set_text(nested);press("Tab")
+        expected="SE(VERDADEIRO)\n"+"\n".join("    "+l if l else "" for l in out.split("\n"))
+        assert source()==expected,(cmd,source())
+        press("Control+z");assert source()==nested
+        ok("snippet "+cmd+" preserves nesting and undo")
+    set_text("aaa\nbbb\nccc")
+    page.evaluate("SEIDE.instance.view.dispatch({selection:{anchor:1}})")
+    press("ArrowDown");assert head()==5
+    press("ArrowUp");assert head()==1
+    ok("arrow navigation when no inline suggestion")
     # VS Code-style editing: all interactions use the actual browser keymap.
     ranges=lambda:page.evaluate("SEIDE.instance.view.state.selection.ranges.map(r=>[r.from,r.to])")
     cursor=lambda pos:page.evaluate("p=>SEIDE.instance.view.dispatch({selection:{anchor:p}})",pos)
@@ -183,6 +219,15 @@ with sync_playwright() as p:
     page.evaluate("lab.fail=false;lab.delay=300");set_text("x = 'double'");before=page.evaluate("lab.saveCount");press("Control+s");press("Control+s");page.wait_for_function("!SEIDE.instance.bridge.busy");assert page.evaluate("lab.saveCount")==before+1;ok("double save")
     set_text("x = ACAOGRUPO('fdConfeccao';'Exibir';'')");page.evaluate("SEIDE.instance.view.dispatch({selection:{anchor:6,head:13}})");press("Enter");page.wait_for_selector("#nativeDialog[open]");page.locator("#dialogValue").fill("ACAOGRUPO('fdConfeccao';'Ocultar';'')");page.locator("#confirm").click();page.wait_for_function("!SEIDE.instance.bridge.busy");assert "Ocultar" in source();ok("native dialog writes back")
     page.evaluate("SEIDE.instance.view.dispatch({selection:{anchor:6,head:13}});SEIDE.instance.view.focus()");press("Enter");page.wait_for_selector("#nativeDialog[open]");before=source();page.locator("#cancel").click();page.wait_for_function("!SEIDE.instance.bridge.busy");assert source()==before;ok("dialog cancel")
+    # Existing settings retain independent optional shortcut switches.
+    page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog,settings:{arrowSuggestions:false,rightAccept:false,tabAccept:false}})")
+    set_text("x = ACAOG")
+    assert ghost.count()==1
+    press("ArrowRight");assert source()=="x = ACAOG"
+    press("ArrowDown");assert source()=="x = ACAOG"
+    press("Tab");assert "ACAOGRUPO" not in source()
+    page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog})")
+    ok("shortcut switches can be disabled independently")
     # 5000 lines, measured local dispatch + animation frame (not corporate performance)
     set_text(("x = ACAOGRUPO('fdConfeccao';'Exibir';'')\n")*5000)
     timings=page.evaluate("""async()=>{const out=[];const v=SEIDE.instance.view;for(let i=0;i<50;i++){const t=performance.now();v.dispatch({changes:{from:v.state.doc.length,insert:'x'}});await new Promise(requestAnimationFrame);out.push(performance.now()-t);}return out.sort((a,b)=>a-b)}""")

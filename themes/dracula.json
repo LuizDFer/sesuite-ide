@@ -13,5 +13,8 @@
   "fontSize": 15,
   "lines": true,
   "autocomplete": true,
-  "snippets": true
+  "snippets": true,
+  "arrowSuggestions": true,
+  "rightAccept": true,
+  "tabAccept": true
 }
