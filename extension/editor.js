@@ -2,12 +2,12 @@
   "use strict";
   if(root.SEIDE)return;
   const CM=root.SECodeMirror, L=root.SELanguage, S=root.SESnippets;
-  const defaults={background:"#202124",foreground:"#dce0e6",keyword:"#c9a7ef",function:"#8ac9c1",string:"#c3d6a0",comment:"#838995",number:"#e6b69a",surface:"#292b30",selection:"#525663",gutter:"#777d88",accent:"#8ac9c1",fontSize:15,lines:true,autocomplete:true,snippets:true,arrowSuggestions:true,rightAccept:true,tabAccept:true};
+  const defaults={background:"#202124",foreground:"#dce0e6",keyword:"#c9a7ef",function:"#8ac9c1",string:"#c3d6a0",comment:"#838995",number:"#e6b69a",surface:"#292b30",selection:"#525663",gutter:"#777d88",accent:"#8ac9c1",fontSize:15,lines:true,autocomplete:true,snippets:true,arrowSuggestions:true,rightAccept:true,tabAccept:true,menu:true};
   function config(raw={}){
     const out={...defaults};
     for(const k of ["background","foreground","keyword","function","string","comment","number","surface","selection","gutter","accent"])if(/^#[0-9a-f]{6}$/i.test(raw[k]))out[k]=raw[k];
     if(Number.isInteger(raw.fontSize)&&raw.fontSize>=11&&raw.fontSize<=25)out.fontSize=raw.fontSize;
-    for(const k of ["lines","autocomplete","snippets","arrowSuggestions","rightAccept","tabAccept"])if(typeof raw[k]==="boolean")out[k]=raw[k];
+    for(const k of ["lines","autocomplete","snippets","arrowSuggestions","rightAccept","tabAccept","menu"])if(typeof raw[k]==="boolean")out[k]=raw[k];
     return out;
   }
   const blockType=text=>text.trimStart().match(/^(SE|SENAO|FIM)(?=\s|\(|$)/i)?.[1].toUpperCase()||"";
@@ -87,7 +87,7 @@
       "&.cm-focused .cm-nonmatchingBracket":{backgroundColor:"#ff555530",outline:"1px solid #ff555560"}
     };
   }
-  function mount(source,{native=root.SEBridge.nativeTextarea(source),catalog=null,settings={}}={}){
+  function mount(source,{native=root.SEBridge.nativeTextarea(source),catalog=null,settings={},formRevision=catalog?.revision||""}={}){
     if(root.SEIDE.instance)return root.SEIDE.instance;
     const opts=config(settings), start=native.read();
     const shell=document.createElement("section");shell.className="seide";shell.setAttribute("aria-label","SESuite IDE");
@@ -96,14 +96,14 @@
       :host{position:fixed;inset:0;z-index:2147483646;background:${opts.background};color:${opts.foreground};display:block;font:13px system-ui,sans-serif;color-scheme:dark}
       *{box-sizing:border-box}button,input,select{font:inherit;color:inherit}
       .workspace{display:flex;flex-direction:column;height:100%;overflow:hidden;background:${opts.background}}
-      header{height:34px;flex:none;display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:1px solid ${opts.selection}66}
-      header button{border:0;background:transparent;padding:6px 10px;cursor:pointer;border-radius:3px}
+      header{height:28px;flex:none;display:flex;align-items:center;gap:1px;padding:0 8px;border-bottom:1px solid ${opts.selection}44;font-size:12px}header[hidden]{display:none}
+      header button{border:0;background:transparent;padding:4px 8px;cursor:pointer;border-radius:2px}
       header button:hover{background:#ffffff12} button:disabled{opacity:.35;cursor:default}
       .editor{flex:1;min-height:0;position:relative}.cm-editor{height:100%;font-size:${opts.fontSize}px}.cm-scroller{overflow:auto;font-family:Consolas,"Cascadia Mono",monospace;line-height:1.6}
-      .palette{position:absolute;z-index:3;top:45px;left:50%;transform:translateX(-50%);width:min(510px,95%);background:${opts.surface};border:1px solid #ffffff21;border-radius:5px;padding:5px;box-shadow:0 6px 20px #0005}
-      .palette[hidden]{display:none}.palette input,.palette select{background:${opts.background};border:1px solid #ffffff20;padding:8px;border-radius:3px;min-width:0}
+      .palette{position:absolute;z-index:3;top:45px;left:50%;transform:translateX(-50%);width:min(460px,95%);background:${opts.surface};border:1px solid ${opts.selection};border-radius:4px;padding:4px;box-shadow:0 4px 12px #0004}
+      .palette[hidden]{display:none}.palette input,.palette select{background:${opts.background};border:1px solid ${opts.selection}80;padding:6px 8px;border-radius:2px;min-width:0}
       .filter{display:flex;gap:5px}.filter input{flex:1}.results{max-height:340px;overflow-y:auto;margin-top:4px}
-      .results button{display:flex;justify-content:space-between;text-align:left;width:100%;padding:8px;border:0;background:transparent;cursor:pointer}
+      .results button{display:flex;justify-content:space-between;text-align:left;width:100%;padding:6px 8px;border:0;background:transparent;cursor:pointer}
       .results button[aria-selected=true]{background:${opts.selection}}.results small{color:${opts.foreground};opacity:.65}
       .error{flex:none;background:#542c31;padding:8px 12px;color:#ffced3;white-space:pre-wrap}.error[hidden]{display:none}
       .ghost{color:${opts.gutter};pointer-events:none;font-style:normal;user-select:none;white-space:pre;background:transparent;border:0}
@@ -120,14 +120,14 @@
     `;
     shadow.append(style,container);
     const header=document.createElement("header"), host=document.createElement("div"), error=document.createElement("div");
-    host.className="editor"; error.className="error";error.hidden=true;error.setAttribute("role","alert");
+    header.hidden=!opts.menu;host.className="editor"; error.className="error";error.hidden=true;error.setAttribute("role","alert");
     const palette=document.createElement("div");palette.className="palette";palette.hidden=true;
     const filter=document.createElement("div");filter.className="filter";
     const input=document.createElement("input");input.type="search";input.placeholder="Pesquisar comandos";input.setAttribute("aria-label","Pesquisar comandos");
     const select=document.createElement("select");select.setAttribute("aria-label","Categoria");
     const results=document.createElement("div");results.className="results";filter.append(input,select);palette.append(filter,results);
     container.append(header,error,host,palette);document.body.append(shell);
-    let view,bridge,closed=false,idx=0,cycled=false,choice=0,commands=[],variables=[],indexTimer,saved=start;
+    let view,bridge,closed=false,idx=0,cycled=false,choice=0,commands=[],symbolPrefix=null,symbols=[],saved=start;
     const dismissed=new Set();
     const showError=e=>{error.textContent=e||"";error.hidden=!e;};
     const lockComp=new CM.Compartment();
@@ -143,7 +143,9 @@
     function current(state,{manual=false}={}){
       const sel=state.selection.main,line=state.doc.lineAt(sel.head),rel=sel.head-line.from;
       if(!opts.autocomplete||!sel.empty||state.selection.ranges.length!==1||view?.composing||state.readOnly||bridge?.busy||!palette.hidden||(!manual&&dismissed.has(sel.head)))return {values:[],prefix:""};
-      const proposal=L.suggest(line.text,catalog,variables,rel);
+      const prefixText=state.doc.sliceString(0,line.from);
+      if(prefixText!==symbolPrefix){symbolPrefix=prefixText;symbols=L.indexSymbols(prefixText);}
+      const proposal=L.suggest(line.text,catalog,symbols,rel);
       if(opts.snippets&&rel===line.length&&/^[ \t]*S(?:E)?$/i.test(line.text)){
         const indent=leading(line.text),prefix=line.text.slice(indent.length);
         const values=["SE",...proposal.values.filter(v=>v!=="SE")];
@@ -234,7 +236,7 @@
       render();view.focus();
     }
     function destroy(){
-      if(closed)return;closed=true;clearTimeout(indexTimer);window.removeEventListener("beforeunload",leaving);view.destroy();shell.remove();root.SEIDE.instance=null;
+      if(closed)return;closed=true;window.removeEventListener("beforeunload",leaving);view.destroy();shell.remove();root.SEIDE.instance=null;
     }
     function leaving(e){if(!closed&&(bridge?.busy||view.state.doc.toString()!==saved)){e.preventDefault();e.returnValue="";}}
     function editorDirty(){return view.state.doc.toString()!==saved;}
@@ -287,9 +289,6 @@
       {key:"Tab",run:()=>snippet()||(opts.tabAccept&&accept(true))||jump(1)||blockBody()},{key:"Shift-Tab",run:()=>jump(-1)},
       {key:"Enter",run:()=>{const sel=view.state.selection.main;if(view.state.selection.ranges.length===1&&!sel.empty&&native.dialog){return openFunction();}return false;}}
     ];
-    function update(u){
-      if(u.docChanged){clearTimeout(indexTimer);indexTimer=setTimeout(()=>{const next=[...new Set([...view.state.doc.toString().matchAll(/^\s*([A-Za-z_]\w*)\s*=/gm)].map(m=>m[1]))].slice(0,500);if(next.join("\0")!==variables.join("\0")){variables=next;idx=0;cycled=false;view.dispatch({});}},120);}
-    }
     const GhostSafe=CM.ViewPlugin.fromClass(class{
       constructor(v){this.decorations=this.build(v);}
       update(u){
@@ -307,7 +306,7 @@
         return CM.Decoration.set(decs,true);
       }
     },{decorations:v=>v.decorations});
-    const extensions=[CM.history(),CM.drawSelection(),CM.EditorState.allowMultipleSelections.of(true),CM.EditorView.clickAddsSelectionRange.of(e=>e.altKey&&!e.ctrlKey&&!e.metaKey),CM.highlightActiveLine(),CM.highlightSelectionMatches({highlightWordAroundCursor:true,wholeWords:true,minSelectionLength:2}),CM.bracketMatching(),CM.search({top:true}),CM.indentUnit.of("    "),CM.indentOnInput(),CM.EditorState.phrases.of({"Find":"Localizar","Replace":"Substituir","next":"Próximo","previous":"Anterior","all":"Todos","match case":"Aa","regexp":".*","by word":"Palavra","replace":"Substituir","replace all":"Substituir tudo","close":"Fechar","Go to line":"Ir para linha","go":"Ir","folded code":"Código recolhido","unfold":"Expandir código","Fold line":"Recolher bloco","Unfold line":"Expandir bloco"}),CM.keymap.of([...shortcuts,...CM.defaultKeymap,...CM.historyKeymap,...CM.searchKeymap,...CM.foldKeymap,CM.indentWithTab]),stream,CM.syntaxHighlighting(highlight),GhostSafe,CM.EditorView.updateListener.of(update),
+    const extensions=[CM.history(),CM.drawSelection(),CM.EditorState.allowMultipleSelections.of(true),CM.EditorView.clickAddsSelectionRange.of(e=>e.altKey&&!e.ctrlKey&&!e.metaKey),CM.highlightActiveLine(),CM.highlightSelectionMatches({highlightWordAroundCursor:true,wholeWords:true,minSelectionLength:2}),CM.bracketMatching(),CM.search({top:true}),CM.indentUnit.of("    "),CM.indentOnInput(),CM.EditorState.phrases.of({"Find":"Localizar","Replace":"Substituir","next":"Próximo","previous":"Anterior","all":"Todos","match case":"Aa","regexp":".*","by word":"Palavra","replace":"Substituir","replace all":"Substituir tudo","close":"Fechar","Go to line":"Ir para linha","go":"Ir","folded code":"Código recolhido","unfold":"Expandir código","Fold line":"Recolher bloco","Unfold line":"Expandir bloco"}),CM.keymap.of([...shortcuts,...CM.defaultKeymap,...CM.historyKeymap,...CM.searchKeymap,...CM.foldKeymap,CM.indentWithTab]),stream,CM.syntaxHighlighting(highlight),GhostSafe,
       CM.EditorView.theme(editorTheme(opts),{dark:true}),
       lockComp.of([CM.EditorState.readOnly.of(false),CM.EditorView.editable.of(true)]),
       CM.indentService.of(indentAt),
@@ -340,7 +339,20 @@
     }
     for(const event of ["keydown","submit","click"])host.addEventListener(event,restoreDialogFocus);
     window.addEventListener("beforeunload",leaving);
+    const processFile=document.createElement("input");processFile.type="file";processFile.accept=".procx";processFile.hidden=true;container.append(processFile);
+    async function importProcess(file){
+      if(!file)return;
+      try{
+        const bpm=await S.readProcessFile(file,formRevision);
+        if(closed)return;
+        catalog={...(catalog||{}),revision:formRevision,...bpm};
+        idx=0;cycled=false;dismissed.clear();showError("");view.dispatch({});view.focus();
+      }catch(e){if(!closed)showError(e.message||"Não foi possível ler o PROCX.");}
+    }
+    processFile.onchange=()=>{const file=processFile.files[0];processFile.value="";importProcess(file);};
     function actions(){return [
+      ["Carregar contexto BPM (PROCX)","Arquivo",()=>processFile.click(),!formRevision||bridge.busy],
+      ["Limpar contexto BPM","Arquivo",()=>{if(catalog){catalog={...catalog,activities:[],process:null};idx=0;cycled=false;view.dispatch({});}},!catalog?.activities?.length||bridge.busy],
       ["Salvar","Arquivo",()=>run("save",false),!native.save||bridge.busy,"Ctrl+S"],
       ["Salvar e sair","Arquivo",()=>run("save",true),!native.save||bridge.busy,"Ctrl+Shift+S"],
       ["Verificar erros","Arquivo",()=>run("validate"),!native.validate||bridge.busy],
@@ -361,8 +373,7 @@
     palette.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();hidePalette();}else if(["ArrowDown","ArrowUp"].includes(e.key)&&e.target===input){e.preventDefault();choice=(choice+(e.key==="ArrowDown"?1:-1)+commands.length)%Math.max(1,commands.length);render();results.children[choice]?.scrollIntoView({block:"nearest"});}else if(e.key==="Enter"&&e.target===input){e.preventDefault();const a=commands[choice];if(a&&!a[3]){hidePalette();a[2]();}}});
     for(const [label,category] of [["Arquivo","Arquivo"],["Editar","Editar"],["Navegar","Navegar"],["Funções",""]]){const b=document.createElement("button");b.textContent=label;b.onclick=()=>openPalette(category);header.append(b);}
     view.focus();
-    variables=[...new Set([...start.matchAll(/^\s*([A-Za-z_]\w*)\s*=/gm)].map(m=>m[1]))].slice(0,500);
-    const instance={view,bridge,run,destroy,openPalette,editorDirty,config:opts};root.SEIDE.instance=instance;return instance;
+    const instance={view,bridge,run,destroy,openPalette,editorDirty,config:opts,importProcess};root.SEIDE.instance=instance;return instance;
   }
   root.SEIDE={mount,config,defaults,editorTheme,blockSnippet,indentGenerated,formatIndent,indentAt,allOccurrences,instance:null};
 })(globalThis);

@@ -9,7 +9,7 @@
     EXECUTESCRIPT:["Formulário",["botao","evento"]],
     ATIVIDADE:["Processo",["atividade"]],
     INICIADOR:["Processo",["usuario"]], SOLICITANTE:["Processo",["usuario"]],
-    USUARIOLOGADO:["Usuário",["usuario"]],
+    USUARIOLOGADO:["Usuário",["usuariologado"]],
     IDENTIFICADORSESUITE:["Processo",[]], TITULOPROCESSO:["Processo",[]],
     HOJE:["Data e hora",[]], HORASERVIDOR:["Data e hora",[]],
     DIA:["Data e hora",["expr"]], MES:["Data e hora",["expr"]], ANO:["Data e hora",["expr"]],
@@ -35,6 +35,58 @@
   const plain=v=>typeof v==="string"&&v&&!/['";()\r\n]/.test(v);
   const equal=(a,b)=>String(a).toLowerCase()===String(b).toLowerCase();
   const none=()=>({prefix:"",values:[]});
+
+  function indexSymbols(text){
+    let vars=new Map(),stack=[],quote="";
+    for(const raw of text.split("\n")){
+      const wasQuoted=!!quote;
+      let end=raw.length;
+      for(let i=0;i<raw.length;i++){
+        const c=raw[i],next=raw[i+1];
+        if(quote){if(c==="\\"&&(next===quote||next==="\\")){i++;continue;}if(c===quote){if(next===quote)i++;else quote="";}continue;}
+        if(c==="/"&&next==="/"){end=i;break;}
+        if(c==="'"||c==='"')quote=c;
+      }
+      if(wasQuoted||quote)continue;
+      const line=raw.slice(0,end).trim();
+      if(/^SE\s*\(/i.test(line)){stack.push({base:new Map(vars),first:null});continue;}
+      if(/^SENAO$/i.test(line)&&stack.length){const b=stack.at(-1);b.first=new Map(vars);vars=new Map(b.base);continue;}
+      if(/^FIM$/i.test(line)&&stack.length){
+        const b=stack.pop(),other=b.first||b.base,merged=new Map();
+        for(const [k,v] of other){const u=vars.get(k);if(u)merged.set(k,{name:u.name,mode:u.mode===v.mode?u.mode:"",type:u.type===v.type?u.type:""});}
+        vars=merged;continue;
+      }
+      const m=/^([A-Za-z_]\w*)\s*=\s*(.+)$/.exec(line);
+      if(!m||words.includes(m[1].toUpperCase())||Object.hasOwn(definitions,m[1].toUpperCase()))continue;
+      const key=m[1].toLowerCase(),rhs=m[2].trim();
+      const activity=/^ATIVIDADE\s*\(\s*(['"])(Identificador|Nome)\1\s*\)$/i.exec(rhs);
+      let mode=activity?activity[2].toLowerCase():"",type=activity?"texto":"";
+      if(/^HOJE\s*\(\s*\)$/i.test(rhs))type="data";
+      else if(/^(?:HORASERVIDOR|USUARIOLOGADO|INICIADOR|SOLICITANTE|IDENTIFICADORSESUITE|TITULOPROCESSO)\s*\(/i.test(rhs)||/^['"]/.test(rhs))type="texto";
+      else if(/^(?:DIA|MES|ANO|DIASENTRE|TEXTOPARANUMERO)\s*\(/i.test(rhs)||/^[+-]?\d+(?:[.,]\d+)?$/.test(rhs))type="numero";
+      else if(/^(?:ANTES|DEPOIS|DATAIGUAL)\s*\(/i.test(rhs)||/^(?:VERDADEIRO|FALSO)$/i.test(rhs))type="booleano";
+      else if(/^[A-Za-z_]\w*$/.test(rhs)){const source=vars.get(rhs.toLowerCase());mode=source?.mode||"";type=source?.type||"";}
+      if(vars.size<500||vars.has(key))vars.set(key,{name:m[1],mode,type});
+    }
+    return [...vars.values()].reverse();
+  }
+  const names=vars=>vars.map(v=>typeof v==="string"?v:v.name);
+  function activitySuggestion(line,cat,vars,pos,lex){
+    if(!cat?.activities?.length)return null;
+    const before=line.slice(0,pos),after=line.slice(pos),m=/(?:^\s*SE\s*\(|[ (]\s*(?:E|OU)\s+|\(\s*)([A-Za-z_]\w*)\s*(?:<>|!=|=)\s*(['"])([^'"\r\n]*)$/i.exec(before);
+    if(!m)return null;
+    const active=lex.calls.filter(c=>c.open<pos&&pos<=(c.close??lex.comment));
+    if(!active.some(c=>c.name==="SE")||active.some(c=>c.name&&c.name!=="SE"))return null;
+    const opening=pos-m[3].length-1;
+    if(scan(before).quoteStart!==opening)return null;
+    const symbol=vars.find(v=>typeof v!=="string"&&equal(v.name,m[1]));
+    if(!symbol?.mode)return null;
+    const closed=after.startsWith(m[2]);
+    if(!closed&&after&&!/^\s*(?:\)|$)/.test(after))return null;
+    const prefix=m[3],key=symbol.mode==="identificador"?"id":"name";
+    const values=filter(cat.activities.map(a=>a[key]),prefix,true).filter(v=>!closed||!equal(v,prefix));
+    return {kind:"activity",prefix,values,from:pos-prefix.length,to:pos,closing:closed?"":m[2]};
+  }
 
   // Estrutura e navegação
   function template(name,cat){
@@ -128,7 +180,7 @@
   function available(type,cat,vars,ctx,line){
     const values=(cat?.fields||[]);
     const col=values.map(x=>x.column);
-    if(fields.includes(type))return values.map(x=>x.column||x.reference);
+    if(fields.includes(type))return values.filter(x=>type!=="preencher"||!x.reference).map(x=>x.column||x.reference);
     if(type==="coluna"||type==="referencia"||type==="refcol"){
       const selected=slotValue(line,ctx.call.slots[0]);
       if(selected&&cat?.table&&!equal(selected,cat.table))return [];
@@ -142,8 +194,15 @@
       tabela:[cat?.table], botao:cat?.buttons?.map(x=>x.id), evento:["Clique"],
       grid:cat?.graphics?.filter(x=>String(x.type)==="16").map(x=>x.id),
       atividade:["Identificador","Nome"], usuario:["Nome","Login","Matrícula"],
-      ops,grafops,gridops,expr:vars
+      ops,grafops,gridops,usuariologado:["Nome","Login","Matrícula","Código"],expr:exprNames(vars,cat,ctx,line)
     })[type]||[];
+  }
+  function exprNames(vars,cat,ctx,line){
+    if(ctx.call.name!=="ACAO"||ctx.index<fields.length)return names(vars);
+    const column=slotValue(line,ctx.call.slots[8]).split(",")[ctx.index-fields.length]?.trim();
+    const f=cat?.fields?.find(x=>equal(x.column,column));
+    const type=f?.type==="14"?"data":["3","17"].includes(f?.type)?"texto":"";
+    return names([...vars].sort((a,b)=>Number(b.type===type&&!!type)-Number(a.type===type&&!!type)));
   }
   function compatible(existing,candidate){
     const added=candidate.split(",");
@@ -157,6 +216,8 @@
   function suggest(line,cat,variables=[],pos=line.length){
     const lex=scan(line);
     if(pos>lex.comment)return none();
+    const activity=activitySuggestion(line,cat,variables,pos,lex);
+    if(activity)return activity;
     const ctx=context(line,pos,lex);
     if(ctx){
       const {call,slot,type,index}=ctx,b=bounds(line,slot);
@@ -191,7 +252,7 @@
     const m=/[A-Za-z_][A-Za-z0-9_]*$/.exec(before);
     if(!m)return none();
     const prefix=m[0],hasCall=/^\s*\(/.test(after);
-    const values=filter([...Object.keys(definitions),...words,...variables],prefix,true)
+    const values=filter([...names(variables),...Object.keys(definitions),...words],prefix,true)
       .filter(v=>!equal(v,prefix)||(definitions[v]&&!hasCall))
       .sort((a,b)=>Number(equal(b,prefix))-Number(equal(a,prefix)));
     return {prefix,values,kind:"name",from:pos-prefix.length,to:pos,hasCall};
@@ -200,11 +261,12 @@
     if(proposal.kind==="name"&&definitions[value]&&!proposal.hasCall){
       return template(value,cat).text.slice(proposal.prefix.length);
     }
-    return value.slice(proposal.prefix.length);
+    return value.slice(proposal.prefix.length)+(proposal.closing||"");
   }
   function accept(line,proposal,value,cat){
     if(!proposal?.values?.includes(value))return null;
     const {from,to}=proposal;
+    if(proposal.kind==="activity"){const insert=value+proposal.closing;return {from,to,insert,cursor:from+insert.length+(proposal.closing?0:1)};}
     if(proposal.kind==="name"&&definitions[value]&&!proposal.hasCall){
       const t=template(value,cat);return {from,to,insert:t.text,cursor:from+t.cursor};
     }
@@ -216,6 +278,6 @@
     }
     return {from,to,insert:value,cursor};
   }
-  root.SELanguage={definitions,words,suggest,template,context,move,ghost,accept};
+  root.SELanguage={definitions,words,indexSymbols,suggest,template,context,move,ghost,accept};
   if(typeof module!=="undefined")module.exports=root.SELanguage;
 })(globalThis);

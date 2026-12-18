@@ -219,6 +219,47 @@ with sync_playwright() as p:
     page.evaluate("lab.fail=false;lab.delay=300");set_text("x = 'double'");before=page.evaluate("lab.saveCount");press("Control+s");press("Control+s");page.wait_for_function("!SEIDE.instance.bridge.busy");assert page.evaluate("lab.saveCount")==before+1;ok("double save")
     set_text("x = ACAOGRUPO('fdConfeccao';'Exibir';'')");page.evaluate("SEIDE.instance.view.dispatch({selection:{anchor:6,head:13}})");press("Enter");page.wait_for_selector("#nativeDialog[open]");page.locator("#dialogValue").fill("ACAOGRUPO('fdConfeccao';'Ocultar';'')");page.locator("#confirm").click();page.wait_for_function("!SEIDE.instance.bridge.busy");assert "Ocultar" in source();ok("native dialog writes back")
     page.evaluate("SEIDE.instance.view.dispatch({selection:{anchor:6,head:13}});SEIDE.instance.view.focus()");press("Enter");page.wait_for_selector("#nativeDialog[open]");before=source();page.locator("#cancel").click();page.wait_for_function("!SEIDE.instance.bridge.busy");assert source()==before;ok("dialog cancel")
+    # Context-aware symbols and BPM activity comparisons, real keystrokes.
+    # Use a complete native action signature, then add and fill the value slot.
+    set_text("loggedUser = USUARIOLOGADO('Nome')\nativ = ATIVIDADE('Identificador')\nx = ACAO("+"'';"*8+"'executorConfeccao';)")
+    cursor(len(source())-1)
+    page.keyboard.insert_text("log")
+    assert ghost.inner_text()=="gedUser",ghost.inner_text()
+    press("ArrowRight");assert source().endswith(";loggedUser)")
+    ok("local variable suggestion in ACAO fill")
+    set_text("atividadeAtual = ATIVIDADE('Identificador')\nSE(atividadeAtual = ')\n    \nFIM")
+    cursor(source().index("')\n    ")+1)
+    assert ghost.inner_text()=="Confeccao'",ghost.inner_text()
+    press("ArrowDown");assert ghost.inner_text()=="Validacao'"
+    press("ArrowRight");assert "SE(atividadeAtual = 'Validacao')" in source()
+    assert source().endswith("\n    \nFIM")
+    press("Tab");page.keyboard.insert_text("x = 1");assert source().endswith("\n    x = 1\nFIM")
+    ok("BPM IDs in SE, cycling, closing quote and body indent")
+    set_text("nome = ATIVIDADE('Nome')\nSE(nome = 'Val')")
+    cursor(source().rindex("'"))
+    assert ghost.inner_text()=="idação",ghost.inner_text()
+    press("ArrowRight");assert source().endswith("SE(nome = 'Validação')")
+    ok("BPM name suggestion according to variable source")
+    # File chooser: parse the real documented container entirely in-browser.
+    import gzip,struct
+    data=json.dumps(page.evaluate("lab.process"),ensure_ascii=True,separators=(",",":")).encode()
+    packed=gzip.compress(b"\xac\xed\x00\x05t"+struct.pack(">H",len(data))+data)
+    press("Control+k");page.get_by_role("searchbox").fill("Limpar contexto BPM");press("Enter")
+    set_text("ativ = ATIVIDADE('Identificador')\nSE(ativ = 'C)")
+    cursor(source().rindex(")"))
+    assert ghost.count()==0
+    press("Control+k");page.get_by_role("searchbox").fill("Carregar contexto BPM")
+    with page.expect_file_chooser() as choose_file:press("Enter")
+    choose_file.value.set_files({"name":"lab.procx","mimeType":"application/octet-stream","buffer":packed})
+    page.wait_for_function("!!document.querySelector('.seide').shadowRoot.querySelector('.ghost')")
+    assert ghost.inner_text()=="onfeccao'"
+    press("ArrowRight");assert source().endswith("SE(ativ = 'Confeccao')")
+    ok("local PROCX import, matching revision, no request")
+    page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog,settings:{menu:false}})")
+    assert not page.locator(".workspace header").is_visible()
+    press("Control+k");assert page.get_by_role("searchbox").is_visible();press("Escape")
+    page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog})")
+    ok("optional invisible menu preserves keyboard access")
     # Existing settings retain independent optional shortcut switches.
     page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog,settings:{arrowSuggestions:false,rightAccept:false,tabAccept:false}})")
     set_text("x = ACAOG")

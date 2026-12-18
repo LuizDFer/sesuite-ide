@@ -23,8 +23,9 @@ chrome.action.onClicked.addListener(async tab=>{
     const target={tabId:tab.id,frameIds:[matches[0].frameId]};
     const {settings}=await chrome.storage.local.get("settings");
     // Only already loaded designer items. Never request data from the server.
-    const [{result:designer}]=await chrome.scripting.executeScript({target,world:"MAIN",func:rev=>{
-      const queue=[window,window.top,window.opener],seen=new Set(),matches=[];
+    const [{result:loaded}]=await chrome.scripting.executeScript({target,world:"MAIN",func:rev=>{
+      const queue=[window,window.top,window.opener],seen=new Set(),matches=[],processes=[];
+      const own=(o,k)=>Object.getOwnPropertyDescriptor(o,k)?.value;
       const keys=["oid","idstruct","nmlabel","fgtype","fgrequired","fghidden","vlposx","vlposy","vlwidth","vlheight"];
       while(queue.length&&seen.size<60){
         const f=queue.shift();if(!f||seen.has(f))continue;seen.add(f);
@@ -39,13 +40,34 @@ chrome.action.onClicked.addListener(async tab=>{
             const items=f.cafeItems.filter(x=>x?.cafeClass==="cafeItem").map(x=>Object.fromEntries(keys.map(k=>[k,["string","number"].includes(typeof x[k])?String(x[k]).slice(0,256):""])));
             if(items.length)matches.push(items);
           }
+          // Only known export-schema structures already present in the same-origin modeler.
+          // No arbitrary global search; require the exact form revision association.
+          const data=own(f,"data"),pack=own(data||{},"PROCESS");
+          const direct=own(f,"processData")?{processData:own(f,"processData"),itemList:own(f,"itemList"),activityList:own(f,"activityList"),formAssocList:own(f,"formAssocList")}:null;
+          const candidates=Array.isArray(pack)&&pack.length<=100?pack:direct?[direct]:[];
+          for(const p of candidates){
+            const meta=p?.processData?.pmactivity,items=Object.values(p?.itemList||{}),assocs=Object.values(p?.formAssocList||{});
+            if(!meta?.idactivity||!p.activityList||items.length>10000||assocs.length>10000||
+              !assocs.some(list=>Array.isArray(list)&&list.some(a=>String(a?.oidrevisionform)===rev)))continue;
+            const pick=(o,ks)=>Object.fromEntries(ks.filter(k=>["string","number"].includes(typeof o?.[k])).map(k=>[k,String(o[k]).slice(0,256)]));
+            const act=Object.create(null),nodes={};
+            for(const [i,node] of items.entries()){
+              if(String(node?.fgtype)!=="1")continue;
+              const rec=p.activityList[String(node.cdactivity)];
+              if(!rec)continue;
+              nodes[i]=pick(node,["fgtype","activitytype","cdactivity","idactivity","nmactivity"]);
+              act[String(node.cdactivity)]=pick(rec,["idactivity","nmactivity"]);
+            }
+            processes.push({processData:{pmactivity:pick(meta,["idactivity","nmactivity"])},itemList:nodes,activityList:act,formAssocList:{confirmed:[{oidrevisionform:rev}]}});
+          }
           queue.push(f.parent,f.opener);for(let j=0;j<Math.min(f.frames.length,30);j++)queue.push(f.frames[j]);
         }catch{}
       }
-      return matches.length===1?matches[0]:null;
+      return {designer:matches.length===1?matches[0]:null,processes:processes.length===1?processes:[]};
     },args:[matches[0].result.rev]});
     await chrome.scripting.executeScript({target,files});
-    await chrome.scripting.executeScript({target,func:(settings,designer,rev)=>{
+    await chrome.scripting.executeScript({target,func:(settings,loaded,rev)=>{
+      const designer=loaded?.designer;
       const source=globalThis.SEBridge.findSource();
       if(!source)throw new Error("Editor original mudou.");
       let catalog=null;
@@ -55,8 +77,9 @@ chrome.action.onClicked.addListener(async tab=>{
           catalog=globalThis.SESnippets.normalize({formData:{[rev]:{oid:rev}},itemList:Object.fromEntries(designer.map(x=>[x.oid,x]))},rev);
         }catch{}
       }
-      globalThis.SEIDE.mount(source,{settings,catalog});
-    },args:[settings||{},designer||null,matches[0].result.rev]});
+      if(loaded?.processes?.length){try{catalog={...(catalog||{}),revision:rev,...globalThis.SESnippets.normalizeProcess({data:{PROCESS:loaded.processes}},rev)};}catch{}}
+      globalThis.SEIDE.mount(source,{settings,catalog,formRevision:rev});
+    },args:[settings||{},loaded||null,matches[0].result.rev]});
     await chrome.action.setTitle({tabId:tab.id,title:"Editor experimental; clique para retornar ao nativo"});
   }catch(e){await chrome.action.setTitle({tabId:tab.id,title:String(e.message||e)});}
   finally{busy.delete(tab.id);}

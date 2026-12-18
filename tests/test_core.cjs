@@ -200,3 +200,52 @@ test("shortcut preferences default to enabled and accept only booleans",()=>{
     a.equal(IDE.config({[key]:"false"})[key],true);
   }
 });
+
+test("symbol index understands variables, aliases, definite branches and type changes",()=>{
+  const v=L.indexSymbols("loggedUser = USUARIOLOGADO('Nome')\nativ = ATIVIDADE('Identificador')\nalias = ativ\n// fantasma = HOJE()\nSE(VERDADEIRO)\n    hidden = HOJE()\n    ativ = 1\nFIM");
+  a.equal(v.find(x=>x.name==="loggedUser").type,"texto");
+  a.equal(v.find(x=>x.name==="alias").mode,"identificador");
+  a.equal(v.find(x=>x.name==="ativ").mode,"");
+  a.ok(!v.some(x=>["hidden","fantasma"].includes(x.name)));
+  a.deepEqual(L.indexSymbols("SE(VERDADEIRO)\n    a = HOJE()\nSENAO\n    a = HOJE()\nFIM"),[{name:"a",type:"data",mode:""}]);
+  a.deepEqual(L.indexSymbols("texto = 'abc\nfantasma = HOJE()\n'"),[]);
+});
+test("typed activity comparison suggests only confirmed IDs or names, with safe quotes",()=>{
+  const c={activities:[{id:"CF01",name:"Confecção"},{id:"VL02",name:"Validação"}]};
+  const vars=L.indexSymbols("etapa = ATIVIDADE('Identificador')\napelido = etapa\nnm = ATIVIDADE('Nome')");
+  let line="SE(apelido = 'C)",pos=line.indexOf(")");
+  let p=L.suggest(line,c,vars,pos);
+  a.deepEqual(p.values,["CF01"]);a.equal(L.ghost(p,p.values[0],c),"F01'");
+  let plan=L.accept(line,p,p.values[0],c);a.equal(line.slice(0,plan.from)+plan.insert+line.slice(plan.to),"SE(apelido = 'CF01')");
+  line="SE(nm = 'Val')";p=L.suggest(line,c,vars,line.lastIndexOf("'"));
+  a.deepEqual(p.values,["Validação"]);
+  a.deepEqual(L.suggest("SE(outra = '",c,vars).values,[]);
+  a.deepEqual(L.suggest("SE(etapa = '",null,vars).values,[]);
+  a.deepEqual(L.suggest("SE(etapa = 'CF01' E etapa = 'V",c,vars).values,["VL02"]);
+});
+test("ACAO ranks defined variables by field type and offers Código for logged user",()=>{
+  const vars=L.indexSymbols("loggedUser = USUARIOLOGADO('Nome')\ndataAtual = HOJE()");
+  const c={fields:[{column:"executor",type:"3"}]};
+  const line="x = ACAO("+"'';".repeat(8)+"'executor';)";
+  a.deepEqual(L.suggest(line,c,vars,line.length-1).values,["loggedUser","dataAtual"]);
+  a.ok(L.suggest("USUARIOLOGADO('C",c,vars).values.includes("Código"));
+});
+function bpmFixture(){
+  return {data:{PROCESS:[{processData:{pmactivity:{idactivity:"PROC01",nmactivity:"Fluxo"}},formAssocList:{a:[{oidrevisionform:"r"}]},itemList:{a:{fgtype:"1",cdactivity:"1",idactivity:"CF01"},b:{fgtype:"1",cdactivity:"2",idactivity:"VL02"},g:{fgtype:"9",cdactivity:"9"},sub:{fgtype:"1",activitytype:"1",cdactivity:"3"}},activityList:{1:{idactivity:"CF01",nmactivity:"Confecção"},2:{idactivity:"VL02",nmactivity:"Validação"},3:{idactivity:"sub"},9:{idactivity:"DEC"}}}]}};
+}
+test("BPM context selects exact form revision, excludes gateways/subprocesses and fails on ambiguity",()=>{
+  const doc=bpmFixture();
+  a.deepEqual(S.normalizeProcess(doc,"r").activities,[{id:"CF01",name:"Confecção"},{id:"VL02",name:"Validação"}]);
+  a.throws(()=>S.normalizeProcess(doc,"other"),/revisão/);
+  doc.data.PROCESS.push(structuredClone(doc.data.PROCESS[0]));a.throws(()=>S.normalizeProcess(doc,"r"),/ambíguo/);
+});
+test("gzip Java string PROCX parser verifies complete bytes and revision, no object deserialization",async()=>{
+  const doc=bpmFixture(),{gzipSync}=require("node:zlib");
+  const data=Buffer.from(JSON.stringify(doc).replace(/[^\x00-\x7f]/g,c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0")));
+  const head=Buffer.from([0xac,0xed,0,5,0x74,data.length>>8,data.length&255]),raw=Buffer.concat([head,data]);
+  a.deepEqual(S.decodeProcx(raw),doc);
+  const file=new Blob([gzipSync(raw)]);
+  a.deepEqual((await S.readProcessFile(file,"r")).activities,S.normalizeProcess(doc,"r").activities);
+  a.throws(()=>S.decodeProcx(raw.subarray(0,-1)),/truncado/);
+  await a.rejects(S.readProcessFile(file,"wrong"),/revisão/);
+});

@@ -18,8 +18,11 @@ const form={formData:{rev:{oid:"rev"}},oidentity:"e",entityList:{e:{idname:"soli
   a:{oidattrmodel:"a",idname:"nomeSolicitante"},b:{oidattrmodel:"b",idname:"executorConfeccao"},c:{oidattrmodel:"c",idname:"dataValidacao"}
 },itemList:{g1:group("fdSolicitacao","Solicitação",0,0,400,100),g2:group("fdConfeccao","Confecção",0,130,400,100),g3:group("fdValidacao","Validação",0,260,400,180),g4:group("fdComplemento","Complemento",10,315,350,100),f1:field("iptNome","Solicitante","a",15,25),f2:field("iptExecutor","Executor","b",15,150),f3:field("iptData","Data","c",25,340,"14"),
 b1:{idstruct:"btnOcultar",fgtype:"23"},b2:{idstruct:"btnExibirPreenchidos",fgtype:"23"},b3:{idstruct:"btnDesabilitar",fgtype:"23"}}};
-const catalog=SESnippets.normalize(form,"rev");
-const lab={delay:30,fail:false,truncate:false,saveCount:0,stored:textarea.value,catalog,form};
+const process={data:{PROCESS:[{processData:{pmactivity:{idactivity:"LAB",nmactivity:"Processo fictício"}},formAssocList:{a:[{oidrevisionform:"rev"}]},itemList:{
+  a:{fgtype:"1",cdactivity:"1",idactivity:"Confeccao",nmactivity:"Confecção"},b:{fgtype:"1",cdactivity:"2",idactivity:"Validacao",nmactivity:"Validação"},c:{fgtype:"1",cdactivity:"3",idactivity:"Aprovacao",nmactivity:"Aprovação"},gate:{fgtype:"9",cdactivity:"4",idactivity:"Decisao"}
+},activityList:{1:{idactivity:"Confeccao",nmactivity:"Confecção"},2:{idactivity:"Validacao",nmactivity:"Validação"},3:{idactivity:"Aprovacao",nmactivity:"Aprovação"}}}]}};
+const catalog={...SESnippets.normalize(form,"rev"),...SESnippets.normalizeProcess(process,"rev")};
+const lab={delay:30,fail:false,truncate:false,saveCount:0,stored:textarea.value,catalog,form,process};
 window.lab=lab;
 const native=SEBridge.nativeTextarea(textarea);
 const originalWrite=native.write;

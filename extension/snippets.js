@@ -40,6 +40,54 @@
       graphics:items.filter(x=>x.id&&counts.get(x.id)===1), buttons:items.filter(x=>x.type==="23"&&counts.get(x.id)===1)
     };
   }
+  function normalizeProcess(doc,revision){
+    const records=doc?.data?.PROCESS;
+    if(!Array.isArray(records)||!records.length||records.length>100)throw Error("Modelo BPM inválido.");
+    const matches=records.filter(p=>Object.values(p?.formAssocList||{}).some(list=>Array.isArray(list)&&list.some(f=>str(f?.oidrevisionform)===revision)));
+    if(!revision||matches.length!==1)throw Error(matches.length>1?"Mais de um processo usa esta revisão. Contexto BPM ambíguo.":"O processo não está associado à revisão atual do formulário.");
+    const p=matches[0],meta=p.processData?.pmactivity,items=Object.values(p.itemList||{}),activities=[];
+    if(!meta?.idactivity||!p.activityList||items.length>10000)throw Error("Modelo BPM incompleto.");
+    const safe=v=>typeof v==="string"&&v.length>0&&v.length<=200&&!/['";()\r\n\u0000-\u001f]/.test(v);
+    for(const node of items){
+      if(str(node?.fgtype)!=="1"||str(node.activitytype)==="1")continue;
+      const rec=p.activityList[str(node.cdactivity)];
+      if(!rec||!safe(rec.idactivity)||node.idactivity&&str(node.idactivity)!==rec.idactivity)continue;
+      const name=safe(rec.nmactivity)?rec.nmactivity:safe(node.nmactivity)?node.nmactivity:"";
+      activities.push({id:rec.idactivity,name});
+    }
+    if(!activities.length||new Set(activities.map(a=>a.id.toLowerCase())).size!==activities.length)throw Error("Identificadores BPM ausentes ou ambíguos.");
+    return {process:{id:str(meta.idactivity),name:str(meta.nmactivity)},activities};
+  }
+  function decodeProcx(raw){
+    const b=raw instanceof Uint8Array?raw:new Uint8Array(raw);
+    if(b.length<7||b[0]!==0xac||b[1]!==0xed||b[2]!==0||b[3]!==5||![0x74,0x7c].includes(b[4]))throw Error("PROCX inválido.");
+    const start=b[4]===0x74?7:13;
+    if(b.length<start)throw Error("PROCX truncado.");
+    let size=0;
+    for(let i=5;i<start;i++){size=size*256+b[i];if(size>32*1024*1024)throw Error("PROCX grande demais.");}
+    if(size!==b.length-start)throw Error("PROCX truncado ou inválido.");
+    // Java modified UTF-8: decode UTF-16 code units, no Java object deserialization.
+    let text="",chunk=[];
+    for(let i=start;i<b.length;){
+      const x=b[i++];let n;
+      if(x>0&&x<0x80)n=x;
+      else if((x&0xe0)===0xc0){const y=b[i++];if((y&0xc0)!==0x80||i>b.length)throw Error("Codificação PROCX inválida.");n=((x&31)<<6)|(y&63);if(n!==0&&n<128)throw Error("Codificação PROCX inválida.");}
+      else if((x&0xf0)===0xe0){const y=b[i++],z=b[i++];if((y&0xc0)!==0x80||(z&0xc0)!==0x80||i>b.length)throw Error("Codificação PROCX inválida.");n=((x&15)<<12)|((y&63)<<6)|(z&63);if(n<2048)throw Error("Codificação PROCX inválida.");}
+      else throw Error("Codificação PROCX inválida.");
+      chunk.push(n);if(chunk.length===8192){text+=String.fromCharCode(...chunk);chunk=[];}
+    }
+    text+=String.fromCharCode(...chunk);return JSON.parse(text);
+  }
+  async function readProcessFile(file,revision){
+    if(!file||file.size>16*1024*1024)throw Error("PROCX grande demais (limite de 16 MB).");
+    const reader=file.stream().pipeThrough(new DecompressionStream("gzip")).getReader(),chunks=[];
+    let size=0;
+    try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>32*1024*1024)throw Error("PROCX descompactado grande demais.");chunks.push(value);}}
+    finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+    const raw=new Uint8Array(size);let offset=0;
+    for(const chunk of chunks){raw.set(chunk,offset);offset+=chunk.length;}
+    return normalizeProcess(decodeProcx(raw),revision);
+  }
   function pair(id, action) {
     const group = action==="hide" ? "Desabilitar,Não requerido,Ocultar,Recarregar" : "Desabilitar,Não requerido,Exibir,Recarregar";
     const graphic = action==="hide" ? "Ocultar,Desabilitar" : "Exibir,Desabilitar";
@@ -75,6 +123,6 @@
     if(missing.length)throw new Error("Sem campo obrigatório associado: "+missing.join(", ")+". Nada foi inserido.");
     return lines.join("\n\n");
   }
-  root.SESnippets={normalize,generate,pair,candidate};
+  root.SESnippets={normalize,normalizeProcess,decodeProcx,readProcessFile,generate,pair,candidate};
   if(typeof module!=="undefined")module.exports=root.SESnippets;
 })(globalThis);

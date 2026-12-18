@@ -1,9 +1,16 @@
-# SESuite IDE — 0.4.0 alpha
+# SESuite IDE — 0.5.0 alpha
 
 Terceiro incremento experimental: atalhos e edição no padrão VS Code para Windows. **O laboratório é local, mas a extensão não está homologada no SESuite real. Não substituir a Smart Tools 0.3 em produção.**
 
 ## Experimentar em casa
 Extraia o ZIP e abra `tests/lab.html` em Chrome/Edge. Este é um cenário fictício, sem conexão à empresa. Teste `hide`, `show`, `disable` + Tab, Ctrl+K, Ctrl+S, Ctrl+Shift+S, navegação e autocomplete inline (setas cima/baixo, direita para completar). Clique em uma função ou selecione o nome e Enter para o diálogo simulado. Os salvamentos ficam somente na memória da página.
+
+## Contexto local (0.5.0)
+- Variáveis já definidas na regra, antes do cursor, são reconhecidas por nome e tipo básico; atribuições condicionais ambíguas não recebem tipos inventados. O preenchimento ACAO sugere variáveis, priorizando texto/data quando o catálogo identifica o campo.
+- Se uma variável vem de ATIVIDADE('Identificador') ou ATIVIDADE('Nome'), a comparação SE sugere IDs ou nomes do modelo BPM associado à revisão exata. Gateways, filhos e identificadores ambíguos não são misturados.
+- A captura experimental só aceita objetos do modelo já presentes na janela, com a forma documentada do PROCX e associação à revisão. Não foi homologada nos globais do BPM real. Se nada for encontrado, Ctrl+K > Carregar contexto BPM (PROCX) lê um arquivo autorizado localmente, no navegador, sem enviar dados. A leitura não executa objetos Java, só gzip + string JSON, com limites de tamanho. O editor de fórmulas do fluxograma em si ainda não foi identificado com segurança.
+- Barra de menus mais compacta e opcional nas configurações. A paleta Ctrl+K continua acessível sem menu. Nenhuma permissão, dependência, arquivo de extensão ou requisição nova.
+- Referências: [MCP: formato PROCX](https://github.com/brayanspagnol/sesuite-mcp/blob/main/src/sesuite_mcp/formats/procx.py), [exportação](https://github.com/brayanspagnol/sesuite-mcp/blob/main/src/sesuite_mcp/api.py) e [regras](https://github.com/brayanspagnol/sesuite-mcp/blob/main/docs/REGRAS.md). A exportação de processo é um job com várias chamadas; não é executada pela extensão.
 
 ## Autocomplete e indentação (0.4.0)
 - Digite `SE` e veja o bloco completo, incluindo `FIM`, como ghost de múltiplas linhas. A prévia não faz parte da regra até aceitar.

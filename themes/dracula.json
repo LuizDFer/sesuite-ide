@@ -16,5 +16,6 @@
   "snippets": true,
   "arrowSuggestions": true,
   "rightAccept": true,
-  "tabAccept": true
+  "tabAccept": true,
+  "menu": true
 }

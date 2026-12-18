@@ -134,8 +134,14 @@ with sync_playwright() as p:
         page.keyboard.press("Escape")
         assert page.locator(".ghost").count()==0 and source()=="x = ACAOG"
         print(f"PASS {label} multiline ghost, aligned FIM, function ghost and dismissal",flush=True)
+        page.evaluate("()=>{const v=SEIDE.instance.view,s=\"ativ = ATIVIDADE('Identificador')\\nSE(ativ = 'C)\\n    \\nFIM\";v.dispatch({changes:{from:0,to:v.state.doc.length,insert:s},selection:{anchor:s.indexOf('C)')+1}});v.focus()}")
+        ghost=wait_visible(page.locator(".ghost"))
+        assert ghost.inner_text()=="onfeccao'"
+        screenshot(page,f"{label}-bpm-activity")
+        assert css(page.locator(".workspace header"),"height")=="28px"
+        print(f"PASS {label} contextual BPM ghost and compact menu",flush=True)
         assert not errors,errors
         assert not remote,remote
         page.close()
     browser.close()
-print("12 visual checks (3 configurations); screenshots saved; no HTTP requests or page errors.",flush=True)
+print("15 visual checks (3 configurations); screenshots saved; no HTTP requests or page errors.",flush=True)
