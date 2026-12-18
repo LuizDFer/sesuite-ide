@@ -48,22 +48,26 @@
   function findSource(doc = document) {
     const nodes = [...doc.querySelectorAll("textarea")].filter(e =>
       !e.disabled && !e.readOnly && e.getClientRects().length &&
-      (/^(formula|txformula)$/i.test(e.id) || /^(formula|txformula)$/i.test(e.name)));
-    return nodes.length === 1 ? nodes[0] : null;
+      doc.defaultView.getComputedStyle(e).visibility === "visible" &&
+      !e.closest(".monaco-editor,.CodeMirror,.cm-editor,.ace_editor"));
+    const named=nodes.filter(e=>/^(formula|txformula)$/i.test(e.id)||/^(formula|txformula)$/i.test(e.name));
+    const candidates=named.length?named:nodes;
+    return candidates.length===1?candidates[0]:null;
   }
   function nativeTextarea(source) {
     const check = () => {
-      if (!source.isConnected || source.disabled || source.readOnly) throw new Error("Editor original indisponível.");
+      if (!source.isConnected || !source.ownerDocument.defaultView || source.disabled || source.readOnly) throw new Error("Editor original indisponível.");
     };
     return {
       read() { check(); return source.value; },
       write(code) {
         check();
         if (source.maxLength >= 0 && code.length > source.maxLength) throw new Error("Limite do editor original.");
-        const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+        const win = source.ownerDocument.defaultView;
+        const set = Object.getOwnPropertyDescriptor(win.HTMLTextAreaElement.prototype, "value").set;
         set.call(source, code);
-        source.dispatchEvent(new Event("input", {bubbles:true}));
-        source.dispatchEvent(new Event("change", {bubbles:true}));
+        source.dispatchEvent(new win.Event("input", {bubbles:true}));
+        source.dispatchEvent(new win.Event("change", {bubbles:true}));
       },
       async return() { check(); return {ok:true}; }
     };

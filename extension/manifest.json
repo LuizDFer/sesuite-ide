@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SESuite IDE (Alpha)",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Editor experimental local de fórmulas, sem requisições adicionais.",
   "permissions": [
     "activeTab",
@@ -14,5 +14,12 @@
   "action": {
     "default_title": "Abrir editor experimental"
   },
-  "options_page": "options.html"
+  "options_page": "options.html",
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y"
+      }
+    }
+  }
 }

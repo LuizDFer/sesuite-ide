@@ -1,7 +1,7 @@
 name: Editor checks
 on:
   push:
-    branches: [main, visual-check]
+    branches: [main, visual-check, fix-activation-051]
   workflow_dispatch:
 permissions:
   contents: read
@@ -28,6 +28,10 @@ jobs:
           else
             python -m playwright install --with-deps chromium
           fi
+      - name: Test unpacked extension activation
+        run: |
+          python -m playwright install chromium
+          python tests/test_extension.py
       - name: Visual regression checks
         run: python tests/test_visual.py
       - name: Browser editing checks

@@ -1,29 +1,100 @@
 const files=["bridge.js","snippets.js","language.js","codemirror.js","editor.js"];
 const busy=new Set();
+// Local detection only. Keep the selected element in the isolated world.
+function probe(scanChildren=false){
+  if(globalThis.SEIDE?.instance)return {mounted:true};
+  delete globalThis.__seideSource;
+  const candidates=[], queue=[window], seen=new Set();
+  const valid=value=>/^[A-Za-z0-9_-]{1,128}$/.test(value||"");
+  const visible=el=>el.getClientRects().length>0&&el.ownerDocument.defaultView.getComputedStyle(el).visibility==="visible";
+  const eligible=el=>!el.disabled&&!el.readOnly&&visible(el)&&!el.closest(".monaco-editor,.CodeMirror,.cm-editor,.ace_editor");
+  const named=el=>/^(formula|txformula)$/i.test(el.id)||/^(formula|txformula)$/i.test(el.name);
+  let recognized=false, count=0;
+  while(queue.length&&seen.size<80){
+    const frame=queue.shift();if(seen.has(frame))continue;seen.add(frame);
+    try{
+      const doc=frame.document;
+      if(scanChildren)for(let i=0;i<Math.min(frame.frames.length,40);i++)queue.push(frame.frames[i]);
+      let current=frame,known=false,rev="",focused=true,shown=true;
+      for(let i=0;i<15;i++){
+        const u=new URL(current.location.href);
+        const params=u.searchParams, entries=[...params].map(([k,v])=>[k.toLowerCase(),v]);
+        const get=k=>entries.find(([key])=>key===k)?.[1]||"";
+        if(/\/generic\/gn_editor(?:\/|$)/i.test(u.pathname)&&get("classname").toLowerCase()==="formeditor")known=true;
+        const id=get("oidrevisionform")||current.document.querySelector('input[name="oidrevisionform"]')?.value;
+        if(!rev&&valid(id))rev=id;
+        if(current===current.parent)break;
+        const element=current.frameElement;
+        if(element){shown=shown&&visible(element);focused=focused&&current.parent.document.activeElement===element;}
+        current=current.parent;
+      }
+      if(!shown)continue;
+      const all=[...doc.querySelectorAll("textarea")].filter(eligible), exact=all.filter(named);
+      recognized=recognized||known;count+=all.length;
+      const focusedSource=focused&&all.includes(doc.activeElement)?doc.activeElement:null;
+      const source=known?(exact.length===1?exact[0]:!exact.length&&all.length===1?all[0]:null):null;
+      if(source)candidates.push({source,kind:exact.length===1?"named":"unique",rev,focused:source===focusedSource});
+      else if(focusedSource)candidates.push({source:focusedSource,kind:"manual",rev:"",focused:true});
+    }catch{} // An inaccessible frame is not a candidate.
+  }
+  const known=candidates.filter(x=>x.kind!=="manual");
+  const focus=candidates.filter(x=>x.focused);
+  const selected=known.length===1?known[0]:!known.length&&candidates.length===1?candidates[0]:focus.length===1?{...focus[0],kind:"manual",rev:""}:null;
+  if(!selected)return {recognized,count,ambiguous:known.length>1||candidates.length>1};
+  globalThis.__seideSource=selected.source;
+  return {kind:selected.kind,rev:selected.rev,focused:selected.focused,recognized,count};
+}
+
+async function badge(tabId,text,title,color="#526176"){
+  await chrome.action.setBadgeText({tabId,text});
+  await chrome.action.setBadgeBackgroundColor({tabId,color});
+  await chrome.action.setTitle({tabId,title});
+}
+
 chrome.action.onClicked.addListener(async tab=>{
   if(!tab.id||busy.has(tab.id))return;
   busy.add(tab.id);
   try{
-    const frames=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:()=>{
-      if(globalThis.SEIDE?.instance)return {mounted:true};
-      let frame=window,rev="";
-      for(let i=0;i<15;i++){
-        try{const u=new URL(frame.location.href);if(/\/generic\/gn_editor\/1\.0\//i.test(u.pathname)&&u.searchParams.get("classname")==="formeditor"){
-          rev=u.searchParams.get("oidrevisionform")||"";break;
-        }if(frame===frame.parent)break;frame=frame.parent;}catch{break;}
-      }
-      if(!/^[A-Za-z0-9_-]{1,128}$/.test(rev))return null;
-      const text=[...document.querySelectorAll("textarea")].filter(e=>!e.disabled&&!e.readOnly&&e.getClientRects().length&&(/^(formula|txformula)$/i.test(e.id)||/^(formula|txformula)$/i.test(e.name)));
-      return text.length===1?{rev}:null;
-    }});
+    await badge(tab.id,"...","SESuite IDE: procurando a regra.");
+    let frames;
+    try{
+      frames=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:probe});
+    }catch{
+      // Chrome can reject allFrames if one unrelated iframe is inaccessible.
+      frames=await chrome.scripting.executeScript({target:{tabId:tab.id},func:probe,args:[true]});
+    }
     const mounted=frames.filter(f=>f.result?.mounted);
-    const matches=frames.filter(f=>f.result?.rev);
-    if(mounted.length===1){await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[mounted[0].frameId]},func:()=>globalThis.SEIDE.instance.run("return")});return;}
-    if(matches.length!==1)throw new Error("Janela de regra não identificada de forma inequívoca.");
+    if(mounted.length===1){
+      const [{result}]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[mounted[0].frameId]},func:async()=>{
+        await globalThis.SEIDE.instance.run("return");
+        return !globalThis.SEIDE.instance;
+      }});
+      await badge(tab.id,result?"":"ERRO",result?"SESuite IDE: editor original restaurado.":"SESuite IDE: retorno não confirmado; código mantido aberto.");
+      return;
+    }
+    const known=frames.filter(f=>["named","unique"].includes(f.result?.kind));
+    const manual=frames.filter(f=>f.result?.kind==="manual");
+    let matches=known.length?known:manual;
+    if(matches.length>1){
+      const focused=matches.filter(f=>f.result?.focused);
+      if(focused.length===1)matches=[{...focused[0],result:{...focused[0].result,kind:"manual",rev:""}}];
+    }
+    if(matches.length!==1){
+      const ambiguous=matches.length>1||frames.some(f=>f.result?.ambiguous);
+      await badge(tab.id,ambiguous?"AMB":"FOCO",ambiguous?"SESuite IDE: mais de um editor possível. Clique dentro da fórmula e tente novamente.":"SESuite IDE: campo não identificado. Clique dentro do texto original e tente novamente.","#a36525");
+      return;
+    }
+    const chosen=matches[0].result;
     const target={tabId:tab.id,frameIds:[matches[0].frameId]};
+    if(chosen.kind==="manual"){
+      const [{result:confirmed}]=await chrome.scripting.executeScript({target,func:()=>!!globalThis.__seideSource&&window.confirm("A janela não corresponde ao formato conhecido. Abrir a IDE no campo de texto que você selecionou? Confirme somente se for a fórmula original do SESuite.")});
+      if(!confirmed){await badge(tab.id,"OFF","SESuite IDE: abertura cancelada.");return;}
+    }
     const {settings}=await chrome.storage.local.get("settings");
     // Only already loaded designer items. Never request data from the server.
-    const [{result:loaded}]=await chrome.scripting.executeScript({target,world:"MAIN",func:rev=>{
+    let loaded=null;
+    if(chosen.rev)try{
+    [{result:loaded}]=await chrome.scripting.executeScript({target,world:"MAIN",func:rev=>{
       const queue=[window,window.top,window.opener],seen=new Set(),matches=[],processes=[];
       const own=(o,k)=>Object.getOwnPropertyDescriptor(o,k)?.value;
       const keys=["oid","idstruct","nmlabel","fgtype","fgrequired","fghidden","vlposx","vlposy","vlwidth","vlheight"];
@@ -64,12 +135,15 @@ chrome.action.onClicked.addListener(async tab=>{
         }catch{}
       }
       return {designer:matches.length===1?matches[0]:null,processes:processes.length===1?processes:[]};
-    },args:[matches[0].result.rev]});
+    },args:[chosen.rev]});
+    }catch{} // An unavailable catalogue must not prevent text editing.
     await chrome.scripting.executeScript({target,files});
-    await chrome.scripting.executeScript({target,func:(settings,loaded,rev)=>{
+    const [mountedResult]=await chrome.scripting.executeScript({target,func:(settings,loaded,rev)=>{
       const designer=loaded?.designer;
-      const source=globalThis.SEBridge.findSource();
-      if(!source)throw new Error("Editor original mudou.");
+      const source=globalThis.__seideSource;
+      delete globalThis.__seideSource;
+      if(!source?.isConnected||source.disabled||source.readOnly||!source.getClientRects().length)throw new Error("Editor original mudou.");
+      if(document.body?.tagName!=="BODY")throw new Error("Janela em frameset sem área de edição acessível.");
       let catalog=null;
       if(designer){
         try{
@@ -78,9 +152,21 @@ chrome.action.onClicked.addListener(async tab=>{
         }catch{}
       }
       if(loaded?.processes?.length){try{catalog={...(catalog||{}),revision:rev,...globalThis.SESnippets.normalizeProcess({data:{PROCESS:loaded.processes}},rev)};}catch{}}
-      globalThis.SEIDE.mount(source,{settings,catalog,formRevision:rev});
-    },args:[settings||{},loaded||null,matches[0].result.rev]});
-    await chrome.action.setTitle({tabId:tab.id,title:"Editor experimental; clique para retornar ao nativo"});
-  }catch(e){await chrome.action.setTitle({tabId:tab.id,title:String(e.message||e)});}
+      const existing=new Set(document.querySelectorAll(".seide"));
+      try{
+        const instance=globalThis.SEIDE.mount(source,{settings,catalog,formRevision:rev});
+        return !!instance?.view?.dom?.isConnected;
+      }catch(e){
+        for(const shell of document.querySelectorAll(".seide"))if(!existing.has(shell))shell.remove();
+        throw e;
+      }
+    },args:[settings||{},loaded||null,chosen.rev||""]});
+    if(!mountedResult?.result)throw new Error("A abertura não foi confirmada.");
+    await badge(tab.id,"IDE","SESuite IDE: editor aberto. Clique novamente para retornar.","#367655");
+  }catch(e){
+    // No page URLs or document content in the diagnostic.
+    await badge(tab.id,"ERRO","SESuite IDE: falha na abertura. Verifique a permissão para esta janela e tente novamente.","#a33b48");
+    console.warn("[SESuite IDE] Falha na abertura:",e?.name||"Error");
+  }
   finally{busy.delete(tab.id);}
 });
