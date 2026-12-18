@@ -97,7 +97,7 @@ with sync_playwright() as p:
         screenshot(page,f"{label}-goto")
         nav.locator("input").press("Escape")
         nav.wait_for(state="hidden")
-        page.locator(".cm-content").click(position={"x":4,"y":6})
+        page.wait_for_function("SEIDE.instance.view.hasFocus")
         page.keyboard.press("Control+k")
         palette=wait_visible(page.locator(".palette"))
         assert css(palette,"backgroundColor")==rgb(config["surface"])

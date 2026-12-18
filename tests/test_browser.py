@@ -172,7 +172,7 @@ with sync_playwright() as p:
     ok("Ctrl+F and Ctrl+H, replace and close")
     set_text("aaa\nbbb\nccc");cursor(0);press("Control+g")
     page.locator(".cm-goto-line input").fill("3");press("Enter")
-    assert ranges()[0][0]==8,ranges();ok("Ctrl+G goes to line")
+    assert ranges()[0][0]==8,ranges();page.wait_for_function("SEIDE.instance.view.hasFocus");ok("Ctrl+G goes to line and restores focus")
     press("Control+Shift+P");assert page.get_by_role("searchbox").is_visible();press("Escape");ok("VS Code command palette shortcut")
     set_text("x = 'rascunho ç'\n");press("Control+k");assert page.get_by_role("searchbox").is_visible();page.get_by_role("searchbox").fill("Salvar");assert page.get_by_role("button",name="Salvar Ctrl+S",exact=True).is_visible();press("Escape");ok("palette keyboard")
     set_text("hora = ");press("Control+k");page.get_by_role("searchbox").fill("HORASERVIDOR");press("Enter")

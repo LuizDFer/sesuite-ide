@@ -313,6 +313,13 @@
     if(opts.lines)extensions.push(CM.lineNumbers(),CM.highlightActiveLineGutter(),CM.foldGutter());
     view=new CM.EditorView({state:CM.EditorState.create({doc:start,extensions}),parent:host,root:shadow});
     bridge=new root.SEBridge.Bridge(native,{read:()=>view.state.doc.toString(),write:text=>view.dispatch({changes:{from:0,to:view.state.doc.length,insert:text},userEvent:"input.native"}),lock:yes=>view.dispatch({effects:lockComp.reconfigure([CM.EditorState.readOnly.of(yes),CM.EditorView.editable.of(!yes)])})});
+    function restoreDialogFocus(e){
+      if(!e.target.closest?.(".cm-goto-line"))return;
+      if(e.type==="keydown"&&!["Enter","Escape"].includes(e.key))return;
+      if(e.type==="click"&&!e.target.closest(".cm-dialog-close"))return;
+      queueMicrotask(()=>{if(!closed&&!host.querySelector(".cm-goto-line"))view.focus();});
+    }
+    for(const event of ["keydown","submit","click"])host.addEventListener(event,restoreDialogFocus);
     window.addEventListener("beforeunload",leaving);
     function actions(){return [
       ["Salvar","Arquivo",()=>run("save",false),!native.save||bridge.busy,"Ctrl+S"],
