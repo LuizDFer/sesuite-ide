@@ -153,3 +153,27 @@ test("Dracula JSON loads with editor configuration; legacy settings retain defau
   a.equal(IDE.config({background:"#282a36"}).surface,IDE.defaults.surface);
   a.equal(IDE.config({selection:"bad"}).selection,IDE.defaults.selection);
 });
+
+test("native fold placeholder theme overrides the light default and preserves theme colors",()=>{
+  for(const cfg of [IDE.defaults,IDE.config(require("../themes/dracula.json"))]){
+    const theme=IDE.editorTheme(cfg);
+    const mark=theme[".cm-foldPlaceholder"];
+    a.equal(mark.backgroundColor,"transparent");
+    a.equal(mark.border,"none");
+    a.equal(mark.color,cfg.foreground);
+    a.equal(theme[".cm-foldPlaceholder:hover"].color,cfg.accent);
+    const state=CM.EditorState.create({extensions:[CM.EditorView.theme(theme,{dark:true})]});
+    const rules=state.facet(CM.EditorView.styleModule).flatMap(mod=>mod.rules);
+    a.ok(rules.some(rule=>rule.includes(".cm-foldPlaceholder {background-color: transparent; border: none;")));
+  }
+});
+test("search, navigation, controls, tooltips and highlights use selected theme",()=>{
+  const cfg=IDE.config(require("../themes/dracula.json")),theme=IDE.editorTheme(cfg);
+  a.equal(theme[".cm-panel.cm-search, .cm-panel.cm-dialog"].backgroundColor,cfg.surface);
+  a.equal(theme[".cm-textfield, .cm-button"].backgroundColor,cfg.background);
+  a.equal(theme[".cm-textfield, .cm-button"].backgroundImage,"none");
+  a.equal(theme[".cm-tooltip"].backgroundColor,cfg.surface);
+  a.equal(theme[".cm-tooltip.cm-tooltip-above .cm-tooltip-arrow:after"].borderTopColor,cfg.surface);
+  a.equal(theme[".cm-searchMatch.cm-searchMatch-selected"].backgroundColor,cfg.accent+"55");
+  a.equal(theme["&.cm-focused .cm-matchingBracket"].backgroundColor,cfg.accent+"25");
+});

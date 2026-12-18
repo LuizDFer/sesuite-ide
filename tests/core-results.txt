@@ -1,46 +1,48 @@
 
-> sesuite-ide@0.3.1 test
+> sesuite-ide@0.3.2 test
 > node --test tests/test_core.cjs tests/test_activation.cjs
 
-✔ manifest uses only user-initiated activeTab, local preferences, no hosts (1.861204ms)
-✔ unknown and ambiguous editors are not injected (3.038171ms)
-✔ a single known frame gets only packaged scripts (1.221685ms)
-✔ click with mounted editor requests return instead of reinjection (1.042976ms)
-✔ nested, required, IDs, snippets (2.633073ms)
-✔ no heuristic of necessity; no partial snippets (0.802846ms)
-✔ unknown revision and duplicate IDs fail closed (0.359821ms)
-✔ no guessed parent with missing geometry (0.338889ms)
-✔ list fallback only with confirmed reference + display column (0.494212ms)
-✔ context and case (3.584492ms)
-✔ roundtrip data, unicode, quotes, multiline (3.444532ms)
-✔ duplicate while pending (0.235684ms)
-✔ failed save preserves and permits explicit retry (0.367782ms)
-✔ truncated write suppresses save (0.295354ms)
-✔ external edit never overwritten (0.195664ms)
-✔ dialog success, cancel, failure (0.311758ms)
-✔ unknown commands do not modify state (0.069564ms)
-✔ cancelled dialog with changed native value never overwrites IDE (0.080801ms)
-✔ failed dialog with partial mutation never overwrites IDE (0.075944ms)
-✔ verified signatures insert delimiters, zero arguments and known table (0.273882ms)
-✔ function acceptance, single slot advance and no duplication (0.404398ms)
-✔ operations add commas and filter duplicates and incompatible actions (0.272019ms)
-✔ literal/comments/unknown calls and mismatched tables do not suggest destructive substitutions (0.550236ms)
-✔ scanner respects semicolons and parens inside quoted strings and two calls (0.221352ms)
-✔ ACAO fill adds one expression per confirmed column on Tab (0.115013ms)
-✔ VALORLISTA context limits displayed columns to chosen relationship (0.151477ms)
-✔ formatter indents nested SE and SENAO without modifying rule tokens (0.35995ms)
-✔ formatter leaves multiline string bytes and non-structural keywords intact (0.077246ms)
-✔ multi-cursor selection commands operate on real CodeMirror state (4.90892ms)
-✔ copy/move/select line commands operate on real CodeMirror state (1.066351ms)
-✔ automatic SE and FIM indentation using real CodeMirror indentation context (41.104321ms)
-✔ SE block snippet inserts condition, indented body and FIM (1.382115ms)
-✔ SE snippet only expands a complete standalone trigger at end of line (0.296335ms)
-✔ Dracula JSON loads with editor configuration; legacy settings retain defaults (0.63933ms)
-ℹ tests 34
+✔ manifest uses only user-initiated activeTab, local preferences, no hosts (1.769579ms)
+✔ unknown and ambiguous editors are not injected (3.115282ms)
+✔ a single known frame gets only packaged scripts (1.17131ms)
+✔ click with mounted editor requests return instead of reinjection (1.298111ms)
+✔ nested, required, IDs, snippets (2.293536ms)
+✔ no heuristic of necessity; no partial snippets (0.583597ms)
+✔ unknown revision and duplicate IDs fail closed (0.296776ms)
+✔ no guessed parent with missing geometry (0.301703ms)
+✔ list fallback only with confirmed reference + display column (0.475274ms)
+✔ context and case (2.289721ms)
+✔ roundtrip data, unicode, quotes, multiline (3.870366ms)
+✔ duplicate while pending (0.393782ms)
+✔ failed save preserves and permits explicit retry (0.251748ms)
+✔ truncated write suppresses save (0.247892ms)
+✔ external edit never overwritten (0.227221ms)
+✔ dialog success, cancel, failure (0.23965ms)
+✔ unknown commands do not modify state (0.07978ms)
+✔ cancelled dialog with changed native value never overwrites IDE (0.182815ms)
+✔ failed dialog with partial mutation never overwrites IDE (0.098117ms)
+✔ verified signatures insert delimiters, zero arguments and known table (0.29923ms)
+✔ function acceptance, single slot advance and no duplication (0.427382ms)
+✔ operations add commas and filter duplicates and incompatible actions (0.239349ms)
+✔ literal/comments/unknown calls and mismatched tables do not suggest destructive substitutions (0.375604ms)
+✔ scanner respects semicolons and parens inside quoted strings and two calls (0.235764ms)
+✔ ACAO fill adds one expression per confirmed column on Tab (0.115353ms)
+✔ VALORLISTA context limits displayed columns to chosen relationship (0.17294ms)
+✔ formatter indents nested SE and SENAO without modifying rule tokens (0.349996ms)
+✔ formatter leaves multiline string bytes and non-structural keywords intact (0.070466ms)
+✔ multi-cursor selection commands operate on real CodeMirror state (5.150911ms)
+✔ copy/move/select line commands operate on real CodeMirror state (0.968305ms)
+✔ automatic SE and FIM indentation using real CodeMirror indentation context (31.800539ms)
+✔ SE block snippet inserts condition, indented body and FIM (0.752941ms)
+✔ SE snippet only expands a complete standalone trigger at end of line (0.147452ms)
+✔ Dracula JSON loads with editor configuration; legacy settings retain defaults (0.491268ms)
+✔ native fold placeholder theme overrides the light default and preserves theme colors (1.345432ms)
+✔ search, navigation, controls, tooltips and highlights use selected theme (0.215083ms)
+ℹ tests 36
 ℹ suites 0
-ℹ pass 34
+ℹ pass 36
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 270.560493
+ℹ duration_ms 215.233761

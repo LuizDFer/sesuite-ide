@@ -1,4 +1,4 @@
-import os, time
+import os, time, json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 URL=Path(__file__).with_name("lab.html").resolve().as_uri()
@@ -20,6 +20,41 @@ with sync_playwright() as p:
         page.evaluate("""s=>{const v=SEIDE.instance.view;v.dispatch({changes:{from:0,to:v.state.doc.length,insert:s},selection:{anchor:s.length}});v.focus()}""",text)
     def press(key):page.keyboard.press(key)
     ghost=page.locator(".ghost")
+    def rgb(h):
+        return "rgb("+", ".join(str(int(h[i:i+2],16)) for i in (1,3,5))+")"
+    def css(locator,prop):
+        return locator.evaluate("(el,prop)=>getComputedStyle(el)[prop]",prop)
+    dracula=json.loads(Path(__file__).resolve().parents[1].joinpath("themes/dracula.json").read_text())
+    for theme in ({},dracula):
+        page.evaluate("cfg=>{SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog,settings:cfg})}",theme)
+        config=page.evaluate("SEIDE.instance.config")
+        original="SE(VERDADEIRO)\n    x = 1\nFIM"
+        set_text(original)
+        page.locator('.cm-foldGutter span[title="Recolher bloco"]').click()
+        marker=page.locator(".cm-foldPlaceholder")
+        assert marker.is_visible()
+        assert css(marker,"backgroundColor")=="rgba(0, 0, 0, 0)",css(marker,"backgroundColor")
+        assert css(marker,"borderTopWidth")=="0px"
+        assert css(marker,"color")==rgb(config["foreground"])
+        assert source()==original
+        marker.hover()
+        assert css(marker,"color")==rgb(config["accent"])
+        marker.click()
+        assert marker.count()==0 and source()==original
+        press("Control+f")
+        search=page.locator(".cm-search")
+        assert css(search,"backgroundColor")==rgb(config["surface"])
+        assert css(search.locator("input[name=search]"),"backgroundColor")==rgb(config["background"])
+        assert css(search.locator("button[name=next]"),"backgroundImage")=="none"
+        press("Escape")
+        press("Control+g")
+        nav=page.locator(".cm-goto-line")
+        assert css(nav,"backgroundColor")==rgb(config["surface"])
+        assert css(nav.locator("input"),"backgroundColor")==rgb(config["background"])
+        assert css(nav.locator('button[type=submit]'),"backgroundImage")=="none"
+        press("Escape")
+        ok("fold, search and goto line theme "+("Dracula" if theme else "default"))
+    page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog})")
     set_text("SE")
     assert ghost.count()==0
     press("Tab")
@@ -136,7 +171,7 @@ with sync_playwright() as p:
     press("Escape");assert not page.get_by_role("textbox",name="Localizar",exact=True).is_visible()
     ok("Ctrl+F and Ctrl+H, replace and close")
     set_text("aaa\nbbb\nccc");cursor(0);press("Control+g")
-    page.locator(".cm-gotoLine input").fill("3");press("Enter")
+    page.locator(".cm-goto-line input").fill("3");press("Enter")
     assert ranges()[0][0]==8,ranges();ok("Ctrl+G goes to line")
     press("Control+Shift+p");assert page.get_by_role("searchbox").is_visible();press("Escape");ok("VS Code command palette shortcut")
     set_text("x = 'rascunho ç'\n");press("Control+k");assert page.get_by_role("searchbox").is_visible();page.get_by_role("searchbox").fill("Salvar");assert page.get_by_role("button",name="Salvar Ctrl+S",exact=True).is_visible();press("Escape");ok("palette keyboard")

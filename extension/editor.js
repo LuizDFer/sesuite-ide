@@ -51,6 +51,41 @@
     const single=state.update({selection:range}).state;
     return CM.selectSelectionMatches({state:single,dispatch:tr=>v.dispatch({selection:tr.newSelection,userEvent:"select.search.matches"})});
   }
+  function editorTheme(opts){
+    const border="1px solid "+opts.selection, focus="1px solid "+opts.accent;
+    const panel={width:"fit-content",maxWidth:"100%",margin:"5px 8px 2px auto",padding:"6px 26px 6px 7px",border,borderRadius:"5px",backgroundColor:opts.surface,color:opts.foreground,font:"12px system-ui,sans-serif"};
+    const control={font:"inherit",color:opts.foreground,backgroundColor:opts.background,backgroundImage:"none",border,borderRadius:"3px",padding:"4px 6px",margin:"2px"};
+    return {
+      "&":{backgroundColor:opts.background,color:opts.foreground,colorScheme:"dark"},
+      ".cm-content":{caretColor:opts.foreground,padding:"12px 0"},
+      ".cm-gutters":{backgroundColor:opts.background,color:opts.gutter,border:"none"},
+      ".cm-activeLine, .cm-activeLineGutter":{backgroundColor:opts.selection+"40"},
+      ".cm-cursor, .cm-dropCursor":{borderLeftColor:opts.foreground},
+      ".cm-selectionBackground":{backgroundColor:opts.selection+" !important"},
+      ".cm-foldPlaceholder":{backgroundColor:"transparent",border:"none",color:opts.foreground,opacity:".65",borderRadius:"3px",margin:"0 .2em",padding:"0 .15em",cursor:"pointer"},
+      ".cm-foldPlaceholder:hover":{backgroundColor:opts.selection+"40",color:opts.accent,opacity:"1"},
+      ".cm-foldGutter .cm-gutterElement":{padding:"0 2px",color:opts.gutter,cursor:"pointer"},
+      ".cm-panels":{backgroundColor:"transparent",color:opts.foreground,border:"none"},
+      ".cm-panel.cm-search, .cm-panel.cm-dialog":panel,
+      ".cm-textfield, .cm-button":control,
+      ".cm-button:hover, .cm-button:active":{backgroundColor:opts.selection,backgroundImage:"none"},
+      ".cm-textfield:focus-visible, .cm-button:focus-visible":{outline:focus,outlineOffset:"1px"},
+      ".cm-dialog-close, .cm-search [name=close]":{color:opts.foreground,backgroundColor:"transparent",border:"none",cursor:"pointer"},
+      ".cm-search label":{whiteSpace:"nowrap"},
+      ".cm-search input[type=checkbox]":{accentColor:opts.accent},
+      ".cm-tooltip":{backgroundColor:opts.surface,color:opts.foreground,border,borderRadius:"4px"},
+      ".cm-tooltip-section:not(:first-child)":{borderTop:border},
+      ".cm-tooltip.cm-tooltip-above .cm-tooltip-arrow:before":{borderTopColor:opts.selection},
+      ".cm-tooltip.cm-tooltip-above .cm-tooltip-arrow:after":{borderTopColor:opts.surface},
+      ".cm-tooltip.cm-tooltip-below .cm-tooltip-arrow:before":{borderBottomColor:opts.selection},
+      ".cm-tooltip.cm-tooltip-below .cm-tooltip-arrow:after":{borderBottomColor:opts.surface},
+      ".cm-searchMatch":{backgroundColor:opts.accent+"30",outline:"1px solid "+opts.accent+"55"},
+      ".cm-searchMatch.cm-searchMatch-selected":{backgroundColor:opts.accent+"55"},
+      ".cm-selectionMatch":{backgroundColor:opts.accent+"25",outline:"1px solid "+opts.accent+"3e"},
+      "&.cm-focused .cm-matchingBracket":{backgroundColor:opts.accent+"25",outline:"1px solid "+opts.accent+"60"},
+      "&.cm-focused .cm-nonmatchingBracket":{backgroundColor:"#ff555530",outline:"1px solid #ff555560"}
+    };
+  }
   function mount(source,{native=root.SEBridge.nativeTextarea(source),catalog=null,settings={}}={}){
     if(root.SEIDE.instance)return root.SEIDE.instance;
     const opts=config(settings), start=native.read();
@@ -73,15 +108,8 @@
       .ghost{color:${opts.gutter};pointer-events:none;font-style:normal}
       .parameter-hint{font-size:.8em;color:${opts.gutter};padding-left:12px;pointer-events:none}
       .cm-scroller .cm-line{padding-left:8px}
-      .cm-panels.cm-panels-top{background:transparent;border:0}
-      .cm-search{width:fit-content;max-width:100%;margin:5px 8px 2px auto;padding:6px 26px 6px 7px!important;border:1px solid #ffffff20;border-radius:5px;background:${opts.surface};color:${opts.foreground};font:12px system-ui,sans-serif}
-      .cm-search .cm-textfield,.cm-search .cm-button{font:inherit;color:inherit;background:${opts.background};border:1px solid #ffffff20;border-radius:3px;padding:4px 6px;margin:2px}
-      .cm-search .cm-button:hover{background:#ffffff18}
-      .cm-search label{white-space:nowrap}
-      .cm-search input[type=checkbox]{accent-color:${opts.accent}}
       .editor:not(.replace-open) .cm-search :is(br,[name=replace],[name=replaceAll]){display:none}
-      .cm-selectionMatch{background:${opts.accent}25!important;outline:1px solid ${opts.accent}3e}
-      .cm-foldGutter .cm-gutterElement{padding:0 2px;color:${opts.gutter};cursor:pointer}
+      header button:focus-visible,.palette :is(input,select,button):focus-visible{outline:1px solid ${opts.accent};outline-offset:1px}
     `;
     shadow.append(style,container);
     const header=document.createElement("header"), host=document.createElement("div"), error=document.createElement("div");
@@ -254,8 +282,8 @@
       }
     },{decorations:v=>v.decorations});
     const guardKey=shortcuts.map(k=>["ArrowDown","ArrowUp","ArrowRight"].includes(k.key)?{...k,run:v=>dismissed===v.state.selection.main.head?false:k.run(v)}:k);
-    const extensions=[CM.history(),CM.drawSelection(),CM.EditorState.allowMultipleSelections.of(true),CM.EditorView.clickAddsSelectionRange.of(e=>e.altKey&&!e.ctrlKey&&!e.metaKey),CM.highlightActiveLine(),CM.highlightSelectionMatches({highlightWordAroundCursor:true,wholeWords:true,minSelectionLength:2}),CM.bracketMatching(),CM.search({top:true}),CM.indentUnit.of("    "),CM.indentOnInput(),CM.EditorState.phrases.of({"Find":"Localizar","Replace":"Substituir","next":"Próximo","previous":"Anterior","all":"Todos","match case":"Aa","regexp":".*","by word":"Palavra","replace":"Substituir","replace all":"Substituir tudo","close":"Fechar","Go to line":"Ir para linha","go":"Ir"}),CM.keymap.of([...guardKey,...CM.defaultKeymap,...CM.historyKeymap,...CM.searchKeymap,...CM.foldKeymap,CM.indentWithTab]),stream,CM.syntaxHighlighting(highlight),GhostSafe,CM.EditorView.updateListener.of(update),
-      CM.EditorView.theme({"&":{backgroundColor:opts.background,color:opts.foreground},".cm-content":{caretColor:opts.foreground,padding:"12px 0"},".cm-gutters":{backgroundColor:opts.background,color:opts.gutter,border:"none"},".cm-activeLine":{backgroundColor:opts.selection+"40"},".cm-activeLineGutter":{backgroundColor:opts.selection+"40"},".cm-searchMatch":{backgroundColor:opts.accent+"30",outline:"1px solid "+opts.accent+"55"},".cm-searchMatch.cm-searchMatch-selected":{backgroundColor:opts.accent+"55"},".cm-cursor":{borderLeftColor:opts.foreground},".cm-selectionBackground":{backgroundColor:opts.selection+" !important"}},{dark:true}),
+    const extensions=[CM.history(),CM.drawSelection(),CM.EditorState.allowMultipleSelections.of(true),CM.EditorView.clickAddsSelectionRange.of(e=>e.altKey&&!e.ctrlKey&&!e.metaKey),CM.highlightActiveLine(),CM.highlightSelectionMatches({highlightWordAroundCursor:true,wholeWords:true,minSelectionLength:2}),CM.bracketMatching(),CM.search({top:true}),CM.indentUnit.of("    "),CM.indentOnInput(),CM.EditorState.phrases.of({"Find":"Localizar","Replace":"Substituir","next":"Próximo","previous":"Anterior","all":"Todos","match case":"Aa","regexp":".*","by word":"Palavra","replace":"Substituir","replace all":"Substituir tudo","close":"Fechar","Go to line":"Ir para linha","go":"Ir","folded code":"Código recolhido","unfold":"Expandir código","Fold line":"Recolher bloco","Unfold line":"Expandir bloco"}),CM.keymap.of([...guardKey,...CM.defaultKeymap,...CM.historyKeymap,...CM.searchKeymap,...CM.foldKeymap,CM.indentWithTab]),stream,CM.syntaxHighlighting(highlight),GhostSafe,CM.EditorView.updateListener.of(update),
+      CM.EditorView.theme(editorTheme(opts),{dark:true}),
       lockComp.of([CM.EditorState.readOnly.of(false),CM.EditorView.editable.of(true)]),
       CM.indentService.of(indentAt),
       CM.foldService.of((state,from,to)=>{const line=state.doc.lineAt(from);if(!/^\s*SE\s*\(/i.test(line.text))return null;let depth=1;for(let i=line.number+1;i<=state.doc.lines;i++){const l=state.doc.line(i);if(/^\s*SE\s*\(/i.test(l.text))depth++;if(/^\s*FIM\b/i.test(l.text)&&!--depth)return {from:line.to,to:l.from};}return null;}),
@@ -295,5 +323,5 @@
     variables=[...new Set([...start.matchAll(/^\s*([A-Za-z_]\w*)\s*=/gm)].map(m=>m[1]))].slice(0,500);
     const instance={view,bridge,run,destroy,openPalette,editorDirty,config:opts};root.SEIDE.instance=instance;return instance;
   }
-  root.SEIDE={mount,config,defaults,blockSnippet,formatIndent,indentAt,allOccurrences,instance:null};
+  root.SEIDE={mount,config,defaults,editorTheme,blockSnippet,formatIndent,indentAt,allOccurrences,instance:null};
 })(globalThis);
