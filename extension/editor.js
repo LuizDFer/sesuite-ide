@@ -57,9 +57,9 @@
     const control={font:"inherit",color:opts.foreground,backgroundColor:opts.background,backgroundImage:"none",border,borderRadius:"3px",padding:"4px 6px",margin:"2px"};
     return {
       "&":{backgroundColor:opts.background,color:opts.foreground,colorScheme:"dark"},
-      ".cm-content":{caretColor:opts.foreground,padding:"12px 0"},
+      ".cm-content":{caretColor:opts.foreground,padding:"8px 0"},
       ".cm-gutters":{backgroundColor:opts.background,color:opts.gutter,border:"none"},
-      ".cm-activeLine, .cm-activeLineGutter":{backgroundColor:opts.selection+"40"},
+      ".cm-activeLine, .cm-activeLineGutter":{backgroundColor:opts.selection+"24"},
       ".cm-cursor, .cm-dropCursor":{borderLeftColor:opts.foreground},
       ".cm-selectionBackground":{backgroundColor:opts.selection+" !important"},
       ".cm-foldPlaceholder":{backgroundColor:"transparent",border:"none",color:opts.foreground,opacity:".65",borderRadius:"3px",margin:"0 .2em",padding:"0 .15em",cursor:"pointer"},
@@ -95,7 +95,7 @@
       :host{position:fixed;inset:0;z-index:2147483646;background:${opts.background};color:${opts.foreground};display:block;font:13px system-ui,sans-serif;color-scheme:dark}
       *{box-sizing:border-box}button,input,select{font:inherit;color:inherit}
       .workspace{display:flex;flex-direction:column;height:100%;overflow:hidden;background:${opts.background}}
-      header{height:35px;flex:none;display:flex;align-items:center;gap:2px;padding:0 12px;border-bottom:1px solid #ffffff16}
+      header{height:34px;flex:none;display:flex;align-items:center;gap:2px;padding:0 10px;border-bottom:1px solid ${opts.selection}66}
       header button{border:0;background:transparent;padding:6px 10px;cursor:pointer;border-radius:3px}
       header button:hover{background:#ffffff12} button:disabled{opacity:.35;cursor:default}
       .editor{flex:1;min-height:0;position:relative}.cm-editor{height:100%;font-size:${opts.fontSize}px}.cm-scroller{overflow:auto;font-family:Consolas,"Cascadia Mono",monospace;line-height:1.6}
@@ -108,6 +108,12 @@
       .ghost{color:${opts.gutter};pointer-events:none;font-style:normal}
       .parameter-hint{font-size:.8em;color:${opts.gutter};padding-left:12px;pointer-events:none}
       .cm-scroller .cm-line{padding-left:8px}
+      .editor .se-fold,.editor .cm-foldPlaceholder{background:transparent!important;border:0!important;box-shadow:none!important;color:${opts.foreground};opacity:.65;border-radius:3px;display:inline;margin:0 .28em;padding:0 .1em;cursor:pointer;user-select:none}
+      .editor .se-fold:hover,.editor .cm-foldPlaceholder:hover{background:${opts.selection}55!important;color:${opts.accent};opacity:1}
+      .editor .cm-panels{background:transparent!important;color:${opts.foreground};border:0!important}
+      .editor .cm-panel:is(.cm-dialog,.cm-search){background:${opts.surface}!important;color:${opts.foreground};border:1px solid ${opts.selection}!important}
+      .editor .cm-panel :is(.cm-button,.cm-textfield){background:${opts.background}!important;color:${opts.foreground};border:1px solid ${opts.selection}!important}
+      .editor .cm-panel .cm-button:hover{background:${opts.selection}!important}
       .editor:not(.replace-open) .cm-search :is(br,[name=replace],[name=replaceAll]){display:none}
       header button:focus-visible,.palette :is(input,select,button):focus-visible{outline:1px solid ${opts.accent};outline-offset:1px}
     `;
@@ -286,6 +292,15 @@
       CM.EditorView.theme(editorTheme(opts),{dark:true}),
       lockComp.of([CM.EditorState.readOnly.of(false),CM.EditorView.editable.of(true)]),
       CM.indentService.of(indentAt),
+      CM.codeFolding({placeholderDOM:(v,unfold)=>{
+        const marker=v.dom.ownerDocument.createElement("span");
+        marker.className="se-fold";marker.textContent="…";
+        marker.setAttribute("role","button");
+        marker.setAttribute("aria-label","Expandir bloco");
+        marker.title="Expandir bloco";
+        marker.onclick=e=>{e.stopPropagation();unfold(e);};
+        return marker;
+      }}),
       CM.foldService.of((state,from,to)=>{const line=state.doc.lineAt(from);if(!/^\s*SE\s*\(/i.test(line.text))return null;let depth=1;for(let i=line.number+1;i<=state.doc.lines;i++){const l=state.doc.line(i);if(/^\s*SE\s*\(/i.test(l.text))depth++;if(/^\s*FIM\b/i.test(l.text)&&!--depth)return {from:line.to,to:l.from};}return null;}),
       CM.EditorView.domEventHandlers({keydown:(e)=>{
         if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==="s"){

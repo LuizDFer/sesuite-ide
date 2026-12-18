@@ -1,6 +1,6 @@
 {
   "name": "sesuite-ide",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Laboratório local da SESuite IDE",
   "scripts": {
     "build": "esbuild src/codemirror.js --bundle --minify --outfile=extension/codemirror.js",

@@ -1,9 +1,14 @@
-# SESuite IDE — 0.3.2 alpha
+# SESuite IDE — 0.3.3 alpha
 
 Terceiro incremento experimental: atalhos e edição no padrão VS Code para Windows. **O laboratório é local, mas a extensão não está homologada no SESuite real. Não substituir a Smart Tools 0.3 em produção.**
 
 ## Experimentar em casa
 Extraia o ZIP e abra `tests/lab.html` em Chrome/Edge. Este é um cenário fictício, sem conexão à empresa. Teste `hide`, `show`, `disable` + Tab, Ctrl+K, Ctrl+S, Ctrl+Shift+S, navegação e autocomplete inline (setas cima/baixo, direita para completar). Clique em uma função ou selecione o nome e Enter para o diálogo simulado. Os salvamentos ficam somente na memória da página.
+
+## Polimento e testes visuais (0.3.3)
+O indicador de bloco recolhido usa um elemento próprio em vez da aparência padrão do CodeMirror, com fundo transparente e sem borda. A busca, navegação e controles recebem estilos locais com prioridade explícita. O editor permanece na mesma janela e não modifica as regras ao recolher um bloco.
+O tema de opções foi incorporado em `options.html`; o laboratório fictício agora é um único `tests/lab.html`. Os arquivos de resultados antigos foram removidos. A pasta `extension/` continua sendo a única necessária para instalar; Node/Python são usados apenas para desenvolvimento e testes.
+O workflow Editor checks executa verificações de lógica, edição no Chromium e testes visuais com capturas nas configurações padrão, Dracula e janela compacta. Os testes visuais conferem estilos computados e a proporção de pixels claros no marcador. Consulte Actions para a execução e capturas do commit atual.
 
 ## Correção visual (0.3.2)
 O marcador de bloco recolhido (`…`) usava o fundo claro padrão do CodeMirror. Agora é transparente, sem borda, com espaçamento e realce do tema ao passar o mouse, sem alterar o conteúdo da regra ou a ação de expandir. Os estilos dos componentes internos foram reunidos em `editorTheme` dentro de `extension/editor.js`: controles de busca, diálogo de ir para linha, botões, tooltips internos, ocorrências, seleção e parênteses seguem a paleta configurada. Tooltips do navegador e diálogos nativos do SESuite permanecem sob controle da interface original. Nenhuma dependência ou permissão nova.
@@ -36,7 +41,7 @@ Tema clássico: importe `themes/dracula.json` nas configurações da extensão, 
 
 Os comandos também podem ser encontrados na paleta; o navegador pode reservar atalhos como Ctrl+L e Ctrl+H. Mantidos Ctrl+K e Ctrl+Shift+S conforme o fluxo do SESuite, diferentes dos padrões do VS Code. Tab navega nos argumentos e expande snippets antes de indentar. A formatação altera somente espaços iniciais, usa quatro espaços, trata SE/SENAO/FIM e conserva o conteúdo de strings multilinha. Não valida a pseudolinguagem no compilador real. A busca usa o componente nativo do CodeMirror reposicionado e traduzido; não foi redesenhada integralmente. Referência: https://code.visualstudio.com/docs/reference/default-keybindings.
 
-Validação 0.3.2: 36 testes Node passaram; a suíte ampliada de navegador está preparada mas não foi executada, pois o Chromium local estava ausente e seu download indisponível. O resultado de navegador em `tests/browser-results.txt` é o histórico da 0.2.0. Testar manualmente no laboratório antes de usar esta alfa.
+A validação da versão atual está em Actions. Testar manualmente no laboratório antes de usar esta alfa.
 
 ## Autocomplete por assinatura (0.2)
 - Aceitar um nome de função com seta direita ou pela paleta insere a chamada completa com aspas, ponto e vírgula e parênteses; o cursor entra no primeiro argumento por preencher.
@@ -51,7 +56,7 @@ Em Edge/Chrome, carregue a pasta `extension` como extensão sem pacote. Abra a r
 A instalação usa activeTab, scripting e storage (preferências); não solicita permissão global de host. A captura experimental procura somente `cafeItems` já carregado na mesma origem e revisão. Ela pode obter fieldsets/ids gráficos, mas **não inventa tabela, coluna ou associação desconhecida**. Não executa fetch, exportação via servidor nem repetição; `show` recusa catálogo incompleto. Nenhum token, cookie, código ou formulário é enviado para fora/persistido pela extensão. As chamadas originais do SESuite podem continuar acontecendo quando o usuário usa a interface nativa. Não usar em produção sem permissão da TI e validação em uma regra descartável de homologação.
 
 ## Desenvolvimento
-- `extension/`: 10 arquivos de implementação/configuração + licenças de dependências. Somente esta pasta é carregada pelo navegador.
+- `extension/`: 9 arquivos de implementação/configuração + licenças de dependências. Somente esta pasta é carregada pelo navegador.
 - `src/codemirror.js`: entrada para gerar a biblioteca local; bundle pronto já incluído.
 - `tests/`: simulador e testes. Sem material corporativo.
 - `npm ci && npm run build && npm test`: reproduzir bundle/testes Node. Para teste browser, instalar Playwright Python com Chromium e rodar `python tests/test_browser.py`. Usar CHROMIUM_BIN para indicar navegador disponível. Sem dependências de execução remotas na extensão.
@@ -71,4 +76,4 @@ A instalação usa activeTab, scripting e storage (preferências); não solicita
 - https://github.com/brayanspagnol/sesuite-mcp/blob/main/src/sesuite_mcp/form_patch.py — geometria de caixas. Esta implementação usa inclusão integral e recusa sobreposição ambígua.
 - https://codemirror.net/docs/ — biblioteca de edição. Dependências com versões fixadas e licenças em THIRD-PARTY-LICENSES.txt.
 
-Confira core-results.txt em tests/ para os resultados da 0.3.2, e browser-results.txt para o histórico da 0.2.0. Os testes não demonstram compatibilidade com uma instalação corporativa real nem medem tempo de resposta do servidor.
+Consulte Actions para os resultados do commit e capturas visuais. Os testes não demonstram compatibilidade com uma instalação corporativa real nem medem tempo de resposta do servidor.

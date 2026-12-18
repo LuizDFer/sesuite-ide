@@ -31,7 +31,7 @@ with sync_playwright() as p:
         original="SE(VERDADEIRO)\n    x = 1\nFIM"
         set_text(original)
         page.locator('.cm-foldGutter span[title="Recolher bloco"]').click()
-        marker=page.locator(".cm-foldPlaceholder")
+        marker=page.locator(".se-fold")
         assert marker.is_visible()
         assert css(marker,"backgroundColor")=="rgba(0, 0, 0, 0)",css(marker,"backgroundColor")
         assert css(marker,"borderTopWidth")=="0px"

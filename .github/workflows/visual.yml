@@ -1,0 +1,40 @@
+name: Editor checks
+on:
+  push:
+    branches: [main, visual-check]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  visual:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Logic tests and build
+        run: npm ci && npm run build && npm test
+      - name: Install browser test dependencies
+        run: |
+          pip install playwright==1.62.0 pillow==13.0.0
+          if command -v google-chrome >/dev/null; then
+            echo "CHROMIUM_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
+          else
+            python -m playwright install --with-deps chromium
+          fi
+      - name: Visual regression checks
+        run: python tests/test_visual.py
+      - name: Browser editing checks
+        run: python tests/test_browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editor-screenshots
+          path: visual-results/
+          if-no-files-found: ignore

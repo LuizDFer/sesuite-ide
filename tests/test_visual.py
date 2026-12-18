@@ -1,0 +1,114 @@
+"""Real Chromium screenshots and pixel/style assertions. No corporate data."""
+import json
+import os
+from pathlib import Path
+from PIL import Image
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = ROOT / "visual-results"
+OUT.mkdir(exist_ok=True)
+DRACULA = json.loads((ROOT/"themes/dracula.json").read_text())
+TEXT = "ativ = ATIVIDADE('Identificador')\n" + "\n\n".join(
+    f"SE(ativ = '{name}')\n    x = ACAOGRUPO('fdConfeccao';'Exibir';'')\nFIM"
+    for name in ("Confeccao", "Validacao", "Aprovacao")
+) + "\n\nRETORNO VERDADEIRO"
+
+def rgb(h):
+    return "rgb("+", ".join(str(int(h[i:i+2],16)) for i in (1,3,5))+")"
+
+def css(locator, prop):
+    return locator.evaluate("(el,prop)=>getComputedStyle(el)[prop]",prop)
+
+def wait_visible(locator):
+    locator.wait_for(state="visible")
+    return locator
+
+def screenshot(page, name):
+    path = OUT/f"{name}.png"
+    page.screenshot(path=str(path), animations="disabled", caret="hide")
+    return path
+
+def no_white_fill(path, box):
+    im = Image.open(path).convert("RGB")
+    x0,y0=int(box["x"]),int(box["y"])
+    x1,y1=int(box["x"]+box["width"]+0.999),int(box["y"]+box["height"]+0.999)
+    region=im.crop((x0,y0,x1,y1))
+    pixels=list(region.getdata())
+    assert pixels,box
+    bright=sum(min(p)>190 for p in pixels)/len(pixels)
+    assert bright<0.35, f"{path.name}: bright marker pixels {bright:.1%}"
+    return bright
+
+with sync_playwright() as p:
+    browser=p.chromium.launch(executable_path=os.getenv("CHROMIUM_BIN") or None,headless=True,args=["--no-sandbox","--disable-dev-shm-usage"])
+    for label,theme,size in [("default",{},(1280,720)),("dracula",DRACULA,(1280,720)),("compact",DRACULA,(780,480))]:
+        page=browser.new_page(viewport={"width":size[0],"height":size[1]},device_scale_factor=1)
+        errors=[];remote=[]
+        page.on("pageerror",lambda exc:errors.append(str(exc)))
+        page.on("request",lambda req:remote.append(req.url) if req.url.startswith(("http:","https:")) else None)
+        page.goto((ROOT/"tests/lab.html").as_uri())
+        page.wait_for_function("!!SEIDE.instance")
+        page.evaluate("cfg=>{SEIDE.instance.destroy(); SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog,settings:cfg})}",theme)
+        page.evaluate("text=>{let v=SEIDE.instance.view;v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:{anchor:0}});v.focus()}",TEXT)
+        config=page.evaluate("SEIDE.instance.config")
+        source=lambda:page.evaluate("SEIDE.instance.view.state.doc.toString()")
+        editor=page.locator(".cm-editor")
+        assert css(editor,"backgroundColor")==rgb(config["background"])
+        for _ in range(3):
+            wait_visible(page.locator('.cm-foldGutter span[title="Recolher bloco"]').first).click()
+        markers=page.locator(".se-fold")
+        assert markers.count()==3,markers.count()
+        assert page.locator(".cm-foldPlaceholder").count()==0
+        page.mouse.move(2,2)
+        for marker in markers.all():
+            assert css(marker,"backgroundColor")=="rgba(0, 0, 0, 0)"
+            assert css(marker,"borderTopWidth")=="0px"
+        snap=screenshot(page,f"{label}-folded")
+        ratios=[no_white_fill(snap,m.bounding_box()) for m in markers.all()]
+        markers.first.hover()
+        assert css(markers.first,"color")==rgb(config["accent"])
+        markers.first.click()
+        assert markers.count()==2 and source()==TEXT
+        print(f"PASS {label} three folds, no white fill, unfold preserves text; max bright pixels {max(ratios):.1%}",flush=True)
+        page.locator(".cm-content").click(position={"x":4,"y":6})
+        page.keyboard.press("Control+f")
+        search=wait_visible(page.locator(".cm-search"))
+        assert css(search,"backgroundColor")==rgb(config["surface"])
+        field=search.locator("input[name=search]")
+        assert css(field,"backgroundColor")==rgb(config["background"])
+        assert css(search.locator("button[name=next]"),"backgroundImage")=="none"
+        field.fill("Confeccao")
+        field.press("End")
+        screenshot(page,f"{label}-search")
+        page.keyboard.press("Control+h")
+        wait_visible(search.locator("input[name=replace]"))
+        assert css(search.locator("input[name=replace]"),"backgroundColor")==rgb(config["background"])
+        assert search.bounding_box()["width"]<=size[0]
+        screenshot(page,f"{label}-replace")
+        page.keyboard.press("Escape")
+        search.wait_for(state="hidden")
+        print(f"PASS {label} find and replace",flush=True)
+        page.keyboard.press("Control+g")
+        nav=wait_visible(page.locator(".cm-goto-line"))
+        assert css(nav,"backgroundColor")==rgb(config["surface"])
+        assert css(nav.locator("input"),"backgroundColor")==rgb(config["background"])
+        assert css(nav.locator("button[type=submit]"),"backgroundImage")=="none"
+        screenshot(page,f"{label}-goto")
+        nav.locator("input").press("Escape")
+        nav.wait_for(state="hidden")
+        page.locator(".cm-content").click(position={"x":4,"y":6})
+        page.keyboard.press("Control+k")
+        palette=wait_visible(page.locator(".palette"))
+        assert css(palette,"backgroundColor")==rgb(config["surface"])
+        assert css(palette.locator("input"),"backgroundColor")==rgb(config["background"])
+        assert palette.bounding_box()["width"]<=size[0]
+        screenshot(page,f"{label}-palette")
+        page.keyboard.press("Escape")
+        palette.wait_for(state="hidden")
+        print(f"PASS {label} jump to line and palette",flush=True)
+        assert not errors,errors
+        assert not remote,remote
+        page.close()
+    browser.close()
+print("9 visual checks (3 configurations); screenshots saved; no HTTP requests or page errors.",flush=True)
