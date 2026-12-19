@@ -3,7 +3,9 @@ const files=["catalog.js","snippets.js","language.js","bridge.js","codemirror.js
 const busy=new Set();
 // Local detection only. Keep the selected element in the isolated world.
 function probe(scanChildren=false,automatic=false,address=""){
-  if(automatic&&address){try{if(window.top.location.href!==address)return {};}catch{return {};}}
+  // A aba mudou de página entre o aviso e a busca. Janela superior de outra origem não impede:
+  // a evidência está na própria janela da regra.
+  if(automatic&&address){try{if(window.top.location.href!==address)return {};}catch{}}
   if(globalThis.SEIDE?.instance)return {mounted:true,rev:globalThis.__seideRev||""};
   delete globalThis.__seideSource;
   const candidates=[], queue=[window], seen=new Set();
@@ -62,8 +64,12 @@ async function open(settings,rev){
   if(!source?.isConnected||source.disabled||source.readOnly||!source.getClientRects().length)throw new Error("Editor original mudou.");
   if(document.body?.tagName!=="BODY")throw new Error("Janela em frameset sem área de edição acessível.");
   const native=globalThis.SEBridge.nativeEditor(source),missing=await native.ready(),diagnostic=native.diagnose();
-  if(missing.length)return {missing,diagnostic};
-  const instance=globalThis.SEIDE.mount(source,{native,settings,formRevision:rev,fullWindow:true});
+  if(missing.length){native.dispose();return {missing,diagnostic};}
+  // Rascunho só na memória do navegador, separado por aba e regra. Sem "cdformula", que muda ao criar a regra.
+  const params=new URL(location.href).searchParams;
+  const key=["oidrevisionform","oidstructform","idfield"].map(k=>params.get(k)||"").join("|");
+  const draftOf=code=>chrome.runtime.sendMessage({type:"seide:draft",key,code}).catch(()=>"");
+  const instance=globalThis.SEIDE.mount(source,{native,settings,formRevision:rev,fullWindow:true,draft:await draftOf()||"",keepDraft:draftOf});
   instance.onFailure=data=>chrome.runtime.sendMessage({type:"seide:failed",diagnostic:data}).catch(()=>{});
   globalThis.__seideRev=rev;
   return {ok:!!instance.view.dom.isConnected,diagnostic};
@@ -82,8 +88,9 @@ async function context(tabId,frameId,revision,manual=false){
   }
 }
 
-async function activate(tab,automatic=false,address=""){
-  if(!tab.id||busy.has(tab.id))return;
+// Devolve true quando a IDE está aberta nesta aba.
+async function activate(tab,automatic=false,address="",frameId=0){
+  if(!tab.id||busy.has(tab.id))return false;
   busy.add(tab.id);
   try{
     if(!automatic)await badge(tab.id,"...","SESuite IDE: procurando a regra.");
@@ -91,22 +98,22 @@ async function activate(tab,automatic=false,address=""){
     try{
       frames=await chrome.scripting.executeScript({target:{tabId:tab.id,allFrames:true},func:probe,args:[false,automatic,address]});
     }catch{
-      if(automatic)return; // Do not guess if the complete window cannot be inspected.
-      // Chrome can reject allFrames if one unrelated iframe is inaccessible.
-      frames=await chrome.scripting.executeScript({target:{tabId:tab.id},func:probe,args:[true]});
+      // Um iframe inacessível pode recusar allFrames. No automático, vale a árvore acessível
+      // a partir da própria janela da regra; os critérios de identificação são os mesmos.
+      frames=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[automatic?frameId:0]},func:probe,args:[true,automatic,address]});
     }
     const mounted=frames.filter(f=>f.result?.mounted);
-    if(automatic&&mounted.length)return;
+    if(automatic&&mounted.length)return true;
     if(mounted.length){
       // O ícone não fecha a IDE: só atualiza os metadados do formulário.
       const {frameId,result}=mounted[0];
       if(result.rev)await context(tab.id,frameId,result.rev,true);
       else await badge(tab.id,"IDE","SESuite IDE: editor aberto.","#367655");
-      return;
+      return true;
     }
     const known=frames.filter(f=>["named","unique"].includes(f.result?.kind));
     const manual=frames.filter(f=>f.result?.kind==="manual");
-    if(automatic&&(known.length!==1||known[0].result.kind!=="named"||frames.some(f=>f.result?.ambiguous)))return;
+    if(automatic&&(known.length!==1||known[0].result.kind!=="named"||frames.some(f=>f.result?.ambiguous)))return false;
     let matches=known.length?known:manual;
     if(matches.length>1){
       const focused=matches.filter(f=>f.result?.focused);
@@ -115,13 +122,13 @@ async function activate(tab,automatic=false,address=""){
     if(matches.length!==1){
       const ambiguous=matches.length>1||frames.some(f=>f.result?.ambiguous);
       await badge(tab.id,ambiguous?"AMB":"FOCO",ambiguous?"SESuite IDE: mais de um editor possível. Clique dentro da fórmula e tente novamente.":"SESuite IDE: campo não identificado. Clique dentro do texto original e tente novamente.","#a36525");
-      return;
+      return false;
     }
     const chosen=matches[0].result;
     const target={tabId:tab.id,frameIds:[matches[0].frameId]};
     if(chosen.kind==="manual"){
       const [{result:confirmed}]=await chrome.scripting.executeScript({target,func:()=>!!globalThis.__seideSource&&window.confirm("A janela não corresponde ao formato conhecido. Abrir a IDE no campo de texto que você selecionou? Confirme somente se for a fórmula original do SESuite.")});
-      if(!confirmed){await badge(tab.id,"OFF","SESuite IDE: abertura cancelada.");return;}
+      if(!confirmed){await badge(tab.id,"OFF","SESuite IDE: abertura cancelada.");return false;}
     }
     const {settings}=await chrome.storage.local.get("settings");
     await chrome.scripting.executeScript({target,files:["page.js"],world:"MAIN"});
@@ -130,15 +137,17 @@ async function activate(tab,automatic=false,address=""){
     if(opened?.diagnostic)await chrome.storage.session.set({diagnostic:opened.diagnostic});
     if(opened?.missing?.length){
       await badge(tab.id,"ORIG","SESuite IDE: editor original mantido. Não identificado: "+opened.missing.join(", ")+". Veja o diagnóstico nas opções da extensão.","#a36525");
-      return;
+      return false;
     }
     if(!opened?.ok)throw new Error("A abertura não foi confirmada.");
     await badge(tab.id,"IDE","SESuite IDE: editor aberto. Clique para atualizar os dados do formulário.","#367655");
     if(chosen.rev)await context(tab.id,target.frameIds[0],chosen.rev);
+    return true;
   }catch(e){
     // No page URLs or document content in the diagnostic.
     await badge(tab.id,"ERRO","SESuite IDE: falha na abertura. Verifique a permissão para esta janela e tente novamente.","#a33b48");
     console.warn("[SESuite IDE] Falha na abertura:",e?.name||"Error");
+    return false;
   }
   finally{busy.delete(tab.id);}
 }
@@ -158,11 +167,17 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     badge(sender.tab.id,"ORIG","SESuite IDE: representação não confirmada; editor original mantido. Veja o diagnóstico nas opções.","#a36525");
     return;
   }
+  if(message?.type==="seide:draft"){
+    const key="draft|"+sender.tab.id+"|"+message.key;
+    (message.code===undefined?chrome.storage.session.get(key).then(x=>x[key]||""):
+      message.code===null?chrome.storage.session.remove(key):chrome.storage.session.set({[key]:message.code})).then(respond,()=>respond(""));
+    return true;
+  }
   if(message?.type!=="seide:auto")return;
   (async()=>{
     const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
-    if(autoOrigin&&autoWindow(sender.url,autoOrigin))await activate(sender.tab,true,sender.tab.url||sender.url);
-  })().then(()=>respond({ok:true}),()=>respond({ok:false}));
+    return !!autoOrigin&&autoWindow(sender.url,autoOrigin)&&await activate(sender.tab,true,sender.tab.url||"",sender.frameId);
+  })().then(open=>respond({open}),()=>respond({open:false}));
   return true;
 });
 // Acesso revogado: nenhum metadado do domínio permanece na sessão.

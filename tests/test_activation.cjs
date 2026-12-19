@@ -2,7 +2,7 @@ const {test}=require("node:test"),assert=require("node:assert/strict"),fs=requir
 const script=fs.readFileSync(require.resolve("../extension/activation.js"),"utf8");
 function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin="",opened}={}){
  let callback,message,removed,calls=[],titles=[],badges=[],captures=[],session={};
- const chrome={runtime:{id:"test-extension",onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{},autoOrigin})},session:{set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},permissions:{onRemoved:{addListener:f=>removed=f}},scripting:{executeScript:async x=>{
+ const chrome={runtime:{id:"test-extension",onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{},autoOrigin})},session:{get:async k=>({[k]:session[k]}),remove:async k=>{delete session[k];},set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},permissions:{onRemoved:{addListener:f=>removed=f}},scripting:{executeScript:async x=>{
    calls.push(x);
    if(x.target.allFrames&&failAllFrames)throw Error("Cannot access an iframe");
    if(x.func?.name==="probe")return frames;
@@ -14,7 +14,7 @@ function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,auto
  vm.runInContext(script,ctx);
  return {click:()=>callback({id:10}),auto:(address,frameId=0,id="test-extension")=>new Promise(resolve=>{
    if(!message({type:"seide:auto"},{url:address,frameId,id,tab:{id:10}},resolve))resolve();
- }),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),removed:()=>removed(),probe:vm.runInContext("probe.toString()",ctx)};
+ }),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),ask:(data,sender,respond)=>message(data,sender,respond),removed:()=>removed(),probe:vm.runInContext("probe.toString()",ctx)};
 }
 function fixture(url,inputs=[],parent=null){
  const doc={querySelector:()=>null,querySelectorAll:()=>inputs,activeElement:null};
@@ -102,7 +102,33 @@ test("automatic opening requires exact known address, stored origin, stored fram
   const p=setup(frames,{autoOrigin:origin});await p.auto(url);
   assert.equal(p.calls.length,1);assert.ok(!p.calls.some(x=>x.files));
  }
- const fail=setup(good,{autoOrigin:origin,failAllFrames:true});await fail.auto(url);assert.equal(fail.calls.length,1);
+});
+test("an inaccessible iframe does not stop automatic opening; criteria stay the same",async()=>{
+ const origin="https://example.test",failAllFrames=true;
+ const p=setup([{frameId:3,result:{kind:"named",rev:"r"}}],{autoOrigin:origin,failAllFrames});
+ assert.equal((await p.auto(url,3)).open,true);
+ assert.deepEqual([...p.calls[1].target.frameIds],[3]);assert.equal(p.calls[1].args[1],true);assert.equal(p.badges.at(-1),"IDE");
+ for(const result of [{kind:"unique"},{kind:"manual"},{ambiguous:true},{}]){
+  const q=setup([{frameId:3,result}],{autoOrigin:origin,failAllFrames});
+  assert.equal((await q.auto(url,3)).open,false);assert.ok(!q.calls.some(x=>x.files));
+ }
+});
+test("late editor: the page asks again a few times and stops when it opens or time runs out",async()=>{
+ const auto=fs.readFileSync(require.resolve("../extension/auto.js"),"utf8");
+ for(const [address,openAt,expected] of [[url,3,3],[url,99,7],["https://example.test/other",1,0]]){
+  let sent=0,waited=0;
+  const ctx=vm.createContext({URL,location:{href:address},document:{readyState:"complete"},setTimeout:(f,ms)=>{waited+=ms;f();},
+   chrome:{runtime:{sendMessage:async()=>({open:++sent>=openAt})}}});
+  await vm.runInContext(auto.slice(auto.indexOf("(async")),ctx);
+  assert.equal(sent,expected);assert.ok(waited<=15000);
+ }
+});
+test("drafts stay in session memory, separated by tab and rule, only for this extension",async()=>{
+ const p=setup([]),me=tab=>({id:"test-extension",tab:{id:tab}}),send=(data,from)=>new Promise(r=>{if(!p.ask({type:"seide:draft",...data},from,r))r("recusado");});
+ await send({key:"r|1",code:"texto"},me(1));
+ assert.equal(await send({key:"r|1"},me(1)),"texto");assert.equal(await send({key:"r|1"},me(2)),"");assert.equal(await send({key:"r|2"},me(1)),"");
+ assert.equal(await send({key:"r|1"},{id:"outra",tab:{id:1}}),"recusado");
+ await send({key:"r|1",code:null},me(1));assert.deepEqual(p.session,{});
 });
 test("automatic probe refuses unnamed or duplicate named textareas",()=>{
  const el={id:"preEditor_tx"};
