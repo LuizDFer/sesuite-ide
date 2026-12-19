@@ -11,6 +11,8 @@
   "gutter": "#6272a4",
   "accent": "#8be9fd",
   "error": "#ff5555",
+  "match": "#3a3d4b",
+  "matchActive": "#5b5e70",
   "fontSize": 14,
   "lines": true,
   "autocomplete": true,

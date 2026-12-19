@@ -254,8 +254,18 @@ test("search, navigation, controls, tooltips and highlights use selected theme",
   a.equal(theme[".cm-button"].backgroundImage,"none");
   a.equal(theme[".cm-tooltip"].backgroundColor,cfg.surface);
   a.equal(theme[".cm-tooltip.cm-tooltip-above .cm-tooltip-arrow:after"].borderTopColor,cfg.surface);
-  a.equal(theme[".cm-searchMatch.cm-searchMatch-selected"].backgroundColor,cfg.accent+"55");
-  a.equal(theme["&.cm-focused .cm-matchingBracket"].backgroundColor,cfg.accent+"25");
+  // Seleção, ocorrências e ocorrência ativa: tons neutros distintos, nenhum derivado do acento.
+  a.equal(theme[".cm-selectionBackground"].backgroundColor,cfg.selection+" !important");
+  a.equal(theme[".cm-selectionMatch"].backgroundColor,cfg.match);
+  a.equal(theme[".cm-searchMatch"].backgroundColor,cfg.match);
+  a.equal(theme[".cm-searchMatch.cm-searchMatch-selected"].backgroundColor,cfg.matchActive);
+  a.equal(theme["&.cm-focused .cm-matchingBracket"].backgroundColor,cfg.matchActive);
+  a.equal(new Set([cfg.selection,cfg.match,cfg.matchActive]).size,3);
+  // Tema importado antes das chaves novas recebe o padrão; um tema personalizado é respeitado.
+  const {match,matchActive,...legacy}=require("../themes/dracula.json");
+  a.equal(IDE.config(legacy).match,"#3a3d4b");a.equal(IDE.config(legacy).matchActive,"#5b5e70");
+  const custom=IDE.editorTheme(IDE.config({...legacy,match:"#123456",matchActive:"#654321"}));
+  a.equal(custom[".cm-searchMatch"].backgroundColor,"#123456");a.equal(custom[".cm-searchMatch.cm-searchMatch-selected"].backgroundColor,"#654321");
 });
 
 test("command search ignores case and accents, ranks prefix first and keeps registry order",()=>{

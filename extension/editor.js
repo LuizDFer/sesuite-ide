@@ -2,10 +2,10 @@
   "use strict";
   if(root.SEIDE)return;
   const CM=root.SECodeMirror, L=root.SELanguage, S=root.SESnippets, C=root.SECatalog;
-  const defaults={background:"#282a36",foreground:"#f8f8f2",keyword:"#ff79c6",function:"#50fa7b",string:"#f1fa8c",comment:"#6272a4",number:"#bd93f9",surface:"#21222c",selection:"#44475a",gutter:"#6272a4",accent:"#8be9fd",error:"#ff5555",fontSize:14,lines:true,autocomplete:true,snippets:true,arrowSuggestions:true,rightAccept:true,tabAccept:true,menu:true};
+  const defaults={background:"#282a36",foreground:"#f8f8f2",keyword:"#ff79c6",function:"#50fa7b",string:"#f1fa8c",comment:"#6272a4",number:"#bd93f9",surface:"#21222c",selection:"#44475a",gutter:"#6272a4",accent:"#8be9fd",error:"#ff5555",match:"#3a3d4b",matchActive:"#5b5e70",fontSize:14,lines:true,autocomplete:true,snippets:true,arrowSuggestions:true,rightAccept:true,tabAccept:true,menu:true};
   function config(raw={}){
     const out={...defaults};
-    for(const k of ["background","foreground","keyword","function","string","comment","number","surface","selection","gutter","accent","error"])if(/^#[0-9a-f]{6}$/i.test(raw[k]))out[k]=raw[k];
+    for(const k of ["background","foreground","keyword","function","string","comment","number","surface","selection","gutter","accent","error","match","matchActive"])if(/^#[0-9a-f]{6}$/i.test(raw[k]))out[k]=raw[k];
     if(Number.isInteger(raw.fontSize)&&raw.fontSize>=11&&raw.fontSize<=25)out.fontSize=raw.fontSize;
     for(const k of ["lines","autocomplete","snippets","arrowSuggestions","rightAccept","tabAccept","menu"])if(typeof raw[k]==="boolean")out[k]=raw[k];
     return out;
@@ -101,10 +101,11 @@
       ".cm-tooltip.cm-tooltip-above .cm-tooltip-arrow:after":{borderTopColor:opts.surface},
       ".cm-tooltip.cm-tooltip-below .cm-tooltip-arrow:before":{borderBottomColor:opts.selection},
       ".cm-tooltip.cm-tooltip-below .cm-tooltip-arrow:after":{borderBottomColor:opts.surface},
-      ".cm-searchMatch":{backgroundColor:opts.accent+"30"},
-      ".cm-searchMatch.cm-searchMatch-selected":{backgroundColor:opts.accent+"55"},
-      ".cm-selectionMatch":{backgroundColor:opts.accent+"22"},
-      "&.cm-focused .cm-matchingBracket":{backgroundColor:opts.accent+"25",outline:"1px solid "+opts.accent+"60"},
+      // Seleção, ocorrências e ocorrência ativa em tons neutros e distintos; a cor fica no código.
+      ".cm-searchMatch":{backgroundColor:opts.match},
+      ".cm-searchMatch.cm-searchMatch-selected":{backgroundColor:opts.matchActive},
+      ".cm-selectionMatch":{backgroundColor:opts.match},
+      "&.cm-focused .cm-matchingBracket":{backgroundColor:opts.matchActive,outline:"none"},
       "&.cm-focused .cm-nonmatchingBracket":{backgroundColor:opts.error+"30",outline:"1px solid "+opts.error+"60"}
     };
   }
