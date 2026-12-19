@@ -95,7 +95,7 @@
       "&.cm-focused .cm-nonmatchingBracket":{backgroundColor:"#ff555530",outline:"1px solid #ff555560"}
     };
   }
-  function mount(source,{native=root.SEBridge.nativeTextarea(source),catalog=null,settings={},formRevision=catalog?.revision||"",fullWindow=false,draft="",keepDraft=()=>{}}={}){
+  function mount(source,{native=root.SEBridge.nativeTextarea(source),catalog=null,settings={},formRevision=catalog?.revision||"",fullWindow=false,draft=null,keepDraft=()=>{}}={}){
     if(root.SEIDE.instance)return root.SEIDE.instance;
     const opts=config(settings), start=native.read();
     const surface=fullWindow?root.SEBridge.editorSurface(source):document;
@@ -154,7 +154,7 @@
     cleanup.push(()=>native.dispose?.());
     if(fullWindow){native.cover=root.SEBridge.coverEditor(shell,surface);cleanup.push(native.cover.remove);}
     else{surface.body.append(shell);cleanup.push(()=>shell.remove());}
-    let view,bridge,syncTimer=0,saving=false,diverged=false,idx=0,cycled=false,choice=0,commands=[],symbolPrefix=null,symbols=[],saved=start;
+    let view,bridge,syncTimer=0,saving=false,diverged=false,recovering=false,idx=0,cycled=false,choice=0,commands=[],symbolPrefix=null,symbols=[],saved=start;
     const dismissed=new Set();
     const showError=(e,notice=false)=>{error.textContent=e||"";error.hidden=!e;error.classList.toggle("notice",notice);};
     // Uma pergunta por vez, com as duas versões guardadas até a resposta.
@@ -313,6 +313,8 @@
     async function run(action,arg){
       if(bridge.busy)return;
       showError("");render();
+      // Salvar agora substituiria o rascunho que ainda espera resposta.
+      if(action==="save"&&recovering){showError("Escolha antes o que fazer com o texto anterior.");return;}
       saving=action==="save";
       // Se o SESuite recarregar sem o texto enviado, o rascunho ainda existe.
       if(saving)keepDraft(view.state.doc.toString());
@@ -364,7 +366,7 @@
     }
     function unloading(){
       const text=view.state.doc.toString();
-      if(text!==saved)keepDraft(text);
+      if(!recovering)keepDraft(text!==saved?text:null);
       destroy();
     }
     function leaving(e){if(syncTimer)push();if(!closed&&!saving&&(bridge?.busy||view.state.doc.toString()!==saved)){e.preventDefault();e.returnValue="";}}
@@ -546,9 +548,14 @@
     input.addEventListener("input",()=>{choice=0;render();});select.addEventListener("change",()=>{choice=0;render();});
     palette.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();hidePalette();}else if(["ArrowDown","ArrowUp"].includes(e.key)&&e.target===input){e.preventDefault();choice=(choice+(e.key==="ArrowDown"?1:-1)+commands.length)%Math.max(1,commands.length);render();results.children[choice]?.scrollIntoView({block:"nearest"});}else if(e.key==="Enter"&&e.target===input){e.preventDefault();const a=commands[choice];if(a&&!a[3]){hidePalette();a[2]();}}});
     for(const [label,category] of [["Arquivo","Arquivo"],["Editar","Editar"],["Navegar","Navegar"],["Funções",""]]){const b=surface.createElement("button");b.textContent=label;b.onclick=()=>openPalette(category);header.append(b);}
-    if(draft&&root.SEBridge.sameCode(draft,start)){keepDraft(null);showError("O SESuite recarregou a regra com o texto enviado.",true);}
-    else if(draft)ask("O SESuite recarregou a regra sem o seu último texto.",
-      [["Recuperar o meu texto",()=>{view.dispatch({changes:difference(view.state.doc.toString(),draft),annotations:CM.isolateHistory.of("full")});keepDraft(null);}],["Descartar",()=>keepDraft(null)]]);
+    // Gravação confirmada só com o texto inteiro idêntico; espaços diferentes já pedem uma decisão.
+    if(draft!==null&&draft===start){keepDraft(null);showError("O SESuite recarregou a regra com o texto enviado.",true);}
+    else if(draft!==null){
+      recovering=true;
+      const answered=()=>{recovering=false;keepDraft(null);};
+      ask(root.SEBridge.sameCode(draft,start)?"O SESuite recarregou a regra com espaços ou linhas diferentes do seu último texto.":"O SESuite recarregou a regra sem o seu último texto.",
+      [["Recuperar o meu texto",()=>{view.dispatch({changes:difference(view.state.doc.toString(),draft),annotations:CM.isolateHistory.of("full")});answered();}],["Descartar",answered]]);
+    }
     view.focus();
     const instance={view,bridge,run,destroy,openPalette,editorDirty,config:opts,importProcess,importForm,setCatalog,onFailure:null};root.SEIDE.instance=instance;return instance;
     }catch(e){destroy();throw e;}

@@ -1,8 +1,8 @@
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
 const script=fs.readFileSync(require.resolve("../extension/activation.js"),"utf8");
 function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin="",opened}={}){
- let callback,message,removed,calls=[],titles=[],badges=[],captures=[],session={};
- const chrome={runtime:{id:"test-extension",onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{},autoOrigin})},session:{get:async k=>({[k]:session[k]}),remove:async k=>{delete session[k];},set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},permissions:{onRemoved:{addListener:f=>removed=f}},scripting:{executeScript:async x=>{
+ let callback,message,removed,closed,calls=[],titles=[],badges=[],captures=[],session={};
+ const chrome={runtime:{id:"test-extension",onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{},autoOrigin})},session:{get:async k=>k===null?{...session}:k in session?{[k]:session[k]}:{},remove:async k=>{for(const x of [].concat(k))delete session[x];},set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},tabs:{onRemoved:{addListener:f=>closed=f}},permissions:{onRemoved:{addListener:f=>removed=f}},scripting:{executeScript:async x=>{
    calls.push(x);
    if(x.target.allFrames&&failAllFrames)throw Error("Cannot access an iframe");
    if(x.func?.name==="probe")return frames;
@@ -14,7 +14,7 @@ function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,auto
  vm.runInContext(script,ctx);
  return {click:()=>callback({id:10}),auto:(address,frameId=0,id="test-extension")=>new Promise(resolve=>{
    if(!message({type:"seide:auto"},{url:address,frameId,id,tab:{id:10}},resolve))resolve();
- }),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),ask:(data,sender,respond)=>message(data,sender,respond),removed:()=>removed(),probe:vm.runInContext("probe.toString()",ctx)};
+ }),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),ask:(data,sender,respond)=>message(data,sender,respond),removed:()=>removed(),closeTab:id=>closed(id),probe:vm.runInContext("probe.toString()",ctx)};
 }
 function fixture(url,inputs=[],parent=null){
  const doc={querySelector:()=>null,querySelectorAll:()=>inputs,activeElement:null};
@@ -126,9 +126,23 @@ test("late editor: the page asks again a few times and stops when it opens or ti
 test("drafts stay in session memory, separated by tab and rule, only for this extension",async()=>{
  const p=setup([]),me=tab=>({id:"test-extension",tab:{id:tab}}),send=(data,from)=>new Promise(r=>{if(!p.ask({type:"seide:draft",...data},from,r))r("recusado");});
  await send({key:"r|1",code:"texto"},me(1));
- assert.equal(await send({key:"r|1"},me(1)),"texto");assert.equal(await send({key:"r|1"},me(2)),"");assert.equal(await send({key:"r|2"},me(1)),"");
+ const read=async(key,tab)=>(await send({key},me(tab)))?.code;
+ assert.equal(await read("r|1",1),"texto");assert.equal(await read("r|1",2),undefined);assert.equal(await read("r|2",1),undefined);
+ await send({key:"r|2",code:""},me(1));assert.equal(await read("r|2",1),"");await send({key:"r|2",code:null},me(1));assert.equal(await read("r|2",1),undefined);
  assert.equal(await send({key:"r|1"},{id:"outra",tab:{id:1}}),"recusado");
  await send({key:"r|1",code:null},me(1));assert.deepEqual(p.session,{});
+});
+test("drafts are removed with the tab, after eight hours and with the site permission",async()=>{
+ const p=setup([]),send=(data,tab)=>new Promise(r=>p.ask({type:"seide:draft",...data},{id:"test-extension",tab:{id:tab}},r));
+ p.session.catalogo="fica";
+ await send({key:"a",code:"1"},1);await send({key:"b",code:""},1);await send({key:"a",code:"2"},11);
+ await p.closeTab(1);
+ assert.equal(await send({key:"a"},1),null);assert.equal((await send({key:"a"},11)).code,"2");assert.equal(p.session.catalogo,"fica");
+ for(const k in p.session)if(k.startsWith("draft|"))p.session[k].at-=9*3600e3;
+ assert.equal(await send({key:"a"},11),null);
+ await send({key:"c",code:"3"},12);await new Promise(setImmediate);
+ assert.deepEqual(Object.keys(p.session).filter(k=>k.startsWith("draft|")).length,1);
+ p.removed();assert.deepEqual(p.session,{});
 });
 test("automatic probe refuses unnamed or duplicate named textareas",()=>{
  const el={id:"preEditor_tx"};

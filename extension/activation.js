@@ -65,11 +65,10 @@ async function open(settings,rev){
   if(document.body?.tagName!=="BODY")throw new Error("Janela em frameset sem área de edição acessível.");
   const native=globalThis.SEBridge.nativeEditor(source),missing=await native.ready(),diagnostic=native.diagnose();
   if(missing.length){native.dispose();return {missing,diagnostic};}
-  // Rascunho só na memória do navegador, separado por aba e regra. Sem "cdformula", que muda ao criar a regra.
-  const params=new URL(location.href).searchParams;
-  const key=["oidrevisionform","oidstructform","idfield"].map(k=>params.get(k)||"").join("|");
-  const draftOf=code=>chrome.runtime.sendMessage({type:"seide:draft",key,code}).catch(()=>"");
-  const instance=globalThis.SEIDE.mount(source,{native,settings,formRevision:rev,fullWindow:true,draft:await draftOf()||"",keepDraft:draftOf});
+  // Rascunho só na memória do navegador, por aba e regra. Sem identidade comprovada, nada é guardado.
+  const key=globalThis.SEBridge.ruleKey(window);
+  const draftOf=async code=>key?chrome.runtime.sendMessage({type:"seide:draft",key,code}).catch(()=>null):null;
+  const instance=globalThis.SEIDE.mount(source,{native,settings,formRevision:rev,fullWindow:true,draft:(await draftOf())?.code??null,keepDraft:draftOf});
   instance.onFailure=data=>chrome.runtime.sendMessage({type:"seide:failed",diagnostic:data}).catch(()=>{});
   globalThis.__seideRev=rev;
   return {ok:!!instance.view.dom.isConnected,diagnostic};
@@ -160,6 +159,13 @@ function autoWindow(address,origin){
       [...url.searchParams].some(([k,v])=>k.toLowerCase()==="classname"&&v.toLowerCase()==="formeditor");
   }catch{return false;}
 }
+// Rascunhos somem com a aba, depois de 8 horas, com a autorização ou com o navegador.
+const expired=draft=>Date.now()-draft.at>8*3600e3;
+async function dropDrafts(test){
+  const all=await chrome.storage.session.get(null);
+  await chrome.storage.session.remove(Object.keys(all).filter(k=>k.startsWith("draft|")&&test(k,all[k])));
+}
+chrome.tabs.onRemoved.addListener(id=>dropDrafts(key=>key.startsWith("draft|"+id+"|")));
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(sender.id!==chrome.runtime.id||!sender.tab?.id)return;
   if(message?.type==="seide:failed"){
@@ -169,8 +175,11 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   }
   if(message?.type==="seide:draft"){
     const key="draft|"+sender.tab.id+"|"+message.key;
-    (message.code===undefined?chrome.storage.session.get(key).then(x=>x[key]||""):
-      message.code===null?chrome.storage.session.remove(key):chrome.storage.session.set({[key]:message.code})).then(respond,()=>respond(""));
+    // Sem "code" lê, null apaga. Responde {code} ou null: rascunho vazio também é rascunho.
+    (message.code===undefined?chrome.storage.session.get(key).then(x=>x[key]&&!expired(x[key])?{code:x[key].code}:null):
+      message.code===null?chrome.storage.session.remove(key):
+      chrome.storage.session.set({[key]:{code:message.code,at:Date.now()}}).then(()=>dropDrafts((_,draft)=>expired(draft)))
+    ).then(answer=>respond(answer??null),()=>respond(null));
     return true;
   }
   if(message?.type!=="seide:auto")return;

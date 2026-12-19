@@ -250,6 +250,7 @@ def falhas(page):
 # Regressões: uma falha auditada por função, cada uma em página própria e independente das outras.
 MINE = "\n// meu texto"
 QUESTION = ".question:not([hidden])"
+RULE = {"oidrevisionform": "rev1", "oidstructform": "item1", "idfield": 3}  # identidade completa da regra
 
 
 def wait_editable(page):
@@ -336,7 +337,7 @@ def textarea_substituido(page):
 
 
 def recarga_isolada_devolve_o_rascunho(page):
-    frame = open_ide(page, "frames.php")
+    frame = open_ide(page, "frames.php", **RULE)
     append(page)
     page.on("dialog", lambda d: d.accept())
     frame.evaluate("setTimeout(()=>location.reload(),0)")
@@ -374,7 +375,7 @@ def salvar_sem_resposta(page):
 
 
 def salvar_demorado(page):
-    open_ide(page, save="slow")
+    open_ide(page, save="slow", **RULE)
     append(page)
     press_save(page)
     warning(page, "recarregou a regra com o texto enviado", 12000)
@@ -382,7 +383,7 @@ def salvar_demorado(page):
 
 
 def salvar_recarrega_sem_o_texto(page):
-    open_ide(page, save="lose")
+    open_ide(page, save="lose", **RULE)
     append(page)
     press_save(page)
     page.locator(QUESTION).wait_for(timeout=12000)
@@ -546,7 +547,7 @@ def janela_independente_e_aplicacao_em_volta(page):
 
 def regra_extensa_operacoes_seguidas(page):
     code = "\n".join(f"x = ACAOGRUPO('fd{i % 7}';'Exibir';'')" for i in range(600)) + "\n" + VALID_CODE
-    frame = open_ide(page, code=code)
+    frame = open_ide(page, code=code, **RULE)
     expected = code.split("\n")
     for n in (3, 0, 5):
         with page.expect_popup() as info:
@@ -562,6 +563,65 @@ def regra_extensa_operacoes_seguidas(page):
     wanted = "\n".join(expected) + MINE
     different = [(i, a, b) for i, (a, b) in enumerate(zip(lab.stored.split("\n"), wanted.split("\n"))) if a != b]
     assert lab.saves == 1 and lab.stored == wanted, (lab.saves, different[:5])
+
+
+def rascunho_so_volta_na_mesma_regra(page):
+    page.on("dialog", lambda d: d.accept())
+    for pagename, extra in (("editor_frame.php", {}), ("frames.php", {"bare": 1})):
+        rule = {**RULE, **extra}
+        open_ide(page, pagename, **rule)
+        append(page)
+        others = [{"idfield": 4}, {"oidstructform": "item2"}, {"oidrevisionform": "rev2"}]
+        for other in others:
+            open_ide(page, pagename, **{**rule, **other})
+            page.wait_for_timeout(300)
+            assert page.locator(QUESTION).count() == 0, (pagename, other)
+        open_ide(page, pagename, **rule)
+        page.locator(QUESTION).wait_for()
+        page.get_by_role("button", name="Descartar").click()
+        open_ide(page, pagename, **rule)
+        page.wait_for_timeout(300)
+        assert page.locator(QUESTION).count() == 0
+    # Sem identidade completa não há oferta.
+    for _ in range(2):
+        open_ide(page, oidrevisionform="rev1", idfield=3)
+        page.wait_for_timeout(300)
+        assert page.locator(QUESTION).count() == 0
+        append(page)
+
+
+def rascunho_vazio_e_recuperavel(page):
+    open_ide(page, save="lose", **RULE)
+    replace_all(page, "")
+    press_save(page)
+    page.locator(QUESTION).wait_for(timeout=12000)
+    wait_ide(page, CODE)
+    page.get_by_role("button", name="Recuperar o meu texto").click()
+    wait_ide(page, "")
+
+
+def espacos_alterados_ao_gravar_nao_confirmam(page):
+    open_ide(page, save="respace", **RULE)
+    append(page)
+    press_save(page)
+    page.locator(QUESTION, has_text="espaços").wait_for(timeout=12000)
+    wait_ide(page, (CODE + MINE).replace(" = ", "="))
+    assert page.locator(".error:not([hidden])").count() == 0
+    page.get_by_role("button", name="Recuperar o meu texto").click()
+    wait_ide(page, CODE + MINE)
+
+
+def nbsp_em_literal(page):
+    code = CODE + "\nt = 'A\u00a0B'"
+    for options, text in (({}, code), ({"spaces": "nbsp"}, CODE)):
+        frame = open_ide(page, code=text, dialog="none", **options)
+        click_call(page, 1)
+        warning(page, "não abriu")
+        assert frame.evaluate("opened") == [1]
+    lab.reset(code)
+    page.goto(lab.url(spaces="plain"))  # A tela perde o NBSP: não prova a fórmula.
+    page.wait_for_timeout(4200)
+    assert page.locator(".seide-cover").count() == 0
 
 
 def digitar_e_desfazer_nao_fecha_a_ide(page):
@@ -586,7 +646,8 @@ REGRESSIONS = [espaco_em_literal_nao_confirma, regra_vazia_desatualizada_nao_sal
     salvar_sem_resposta, salvar_demorado, salvar_recarrega_sem_o_texto, uma_acao_por_clique, selecao_multipla_nao_abre,
     resposta_depois_de_fechar, popup_fechado_pelo_x, popup_bloqueado, aviso_flutuante_nao_e_dialogo,
     dialogo_em_iframe_e_reutilizado, globais_restauradas_apos_erro, editor_tardio, iframe_inacessivel, cobertura_da_ribbon,
-    janela_independente_e_aplicacao_em_volta, digitar_e_desfazer_nao_fecha_a_ide, insercao_multilinha_preserva_quebras, regra_extensa_operacoes_seguidas]
+    janela_independente_e_aplicacao_em_volta, digitar_e_desfazer_nao_fecha_a_ide, insercao_multilinha_preserva_quebras,
+    rascunho_so_volta_na_mesma_regra, rascunho_vazio_e_recuperavel, espacos_alterados_ao_gravar_nao_confirmam, nbsp_em_literal, regra_extensa_operacoes_seguidas]
 
 groups = {f.__name__: f for f in (gatilhos, dialogos, ribbon, falhas)}
 names = sys.argv[1:] or [*groups, "regressoes"]

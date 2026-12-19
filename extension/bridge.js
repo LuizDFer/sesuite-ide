@@ -75,7 +75,7 @@
         if (this.native.read() !== code) throw new Error("O documento nativo divergiu durante a operação.");
         const result = await this.native[action](argument), next = this.native.read();
         if (next !== code) {
-          const expected = sameCode(code, next) || (action === "dialog" && result?.ok && !result.cancelled && within(code, next, argument));
+          const expected = action === "dialog" && result?.ok && !result.cancelled && within(code, next, argument);
           if (!expected || this.editor.read() !== code)
             return {...result, ok: false, error: result?.error || "O SESuite alterou mais do que o comando pedia."};
           this.editor.write(next);
@@ -120,6 +120,28 @@
     }
     return doc;
   }
+  // Identidade da regra: origem, revisão, item (vazio nos eventos do formulário) e evento. Só dos
+  // documentos do editor; faltando um deles, ou havendo valores diferentes, não há identidade.
+  function ruleKey(win) {
+    const found = {};
+    try {
+      for (let i = 0; i < 15; i++) {
+        const url = new URL(win.location.href);
+        if (/\/generic\/gn_editor(?:\/|$)/i.test(url.pathname)) {
+          for (const [name, value] of [["origin", url.origin], ...url.searchParams]) {
+            const key = name.toLowerCase();
+            if (!["origin", "oidrevisionform", "oidstructform", "idfield"].includes(key)) continue;
+            if (key in found && found[key] !== value) return "";
+            found[key] = value;
+          }
+        }
+        if (win === win.parent) break;
+        win = win.parent;
+      }
+    } catch {} // Outra origem.
+    const {origin, oidrevisionform, oidstructform, idfield} = found;
+    return origin && oidrevisionform && idfield && oidstructform !== undefined ? JSON.stringify([origin, oidrevisionform, oidstructform, idfield]) : "";
+  }
   // Cobertura não modal. showModal() deixaria inerte todo o editor original, inclusive
   // os diálogos dele; popover manual fica na mesma camada superior sem bloquear nada.
   function coverEditor(shell, doc) {
@@ -154,7 +176,7 @@
   const TOKEN = /\/\/[^\n]*|'(?:[^'\\]+|\\['\\]?|'')*'?|"(?:[^"\\]+|\\["\\]?|"")*"?|\n|[\p{L}\p{N}_]+|[<>=!]+|\S/gu;
   function tokens(text) {
     const out = [];
-    for (const m of text.replace(/\u00a0/g, " ").matchAll(TOKEN)) {
+    for (const m of text.matchAll(TOKEN)) {
       const line = m[0] === "\n";
       if (line && (!out.length || out.at(-1).text === "\n")) continue;
       out.push({text: m[0].startsWith("//") ? m[0].trimEnd() : m[0], from: m.index, to: m.index + m[0].length});
@@ -227,7 +249,10 @@
     walk(box, look(box, false).pre);
     return {text, nodes};
   }
-  const shows = (box, code) => same(tokens(screenText(box).text), tokens(code));
+  // A tela pode desenhar um espaço comum como NBSP. O contrário não vale: perderia um caractere da fórmula.
+  const drawn = (screen, code) => screen.length === code.length && code.every((t, i) =>
+    screen[i].text === t.text || screen[i].text.replace(/\u00a0/g, " ") === t.text);
+  const shows = (box, code) => drawn(tokens(screenText(box).text), tokens(code));
   // Elementos cujo texto inteiro parece a fórmula, ainda sem comparar espaços e linhas.
   function candidates(win, code, source) {
     const goal = dense(code), found = new Set();
@@ -257,7 +282,7 @@
   // tela, então funções repetidas, aninhadas e citadas em literais não se confundem.
   function callElement(box, code, from) {
     const view = screenText(box), shown = tokens(view.text), mine = tokens(code);
-    if (!same(shown, mine)) return null;
+    if (!drawn(shown, mine)) return null;
     const place = new Map(mine.map((t, i) => [t.from, i]));
     const calls = root.SELanguage.calls(code).map(c => ({...c, at: shown[place.get(c.from)]}));
     const owner = call => {
@@ -539,7 +564,7 @@
     };
   }
 
-  const api = {Bridge, sameCode, findSource, nativeTextarea, nativeEditor, editorSurface, coverEditor, representation, callElement, command};
+  const api = {Bridge, sameCode, ruleKey, findSource, nativeTextarea, nativeEditor, editorSurface, coverEditor, representation, callElement, command};
   root.SEBridge = api;
   if (typeof module !== "undefined") module.exports = api;
 })(globalThis);

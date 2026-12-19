@@ -1,4 +1,4 @@
-const {test}=require("node:test"),a=require("node:assert/strict"),{Bridge,sameCode}=require("../extension/bridge.js"),C=require("../extension/catalog.js"),S=require("../extension/snippets.js"),L=require("../extension/language.js");
+const {test}=require("node:test"),a=require("node:assert/strict"),{Bridge,sameCode,ruleKey}=require("../extension/bridge.js"),C=require("../extension/catalog.js"),S=require("../extension/snippets.js"),L=require("../extension/language.js");
 function fixture(){
   const group=(id,x,y,w,h)=>({idstruct:id,fgtype:"7",vlposx:x,vlposy:y,vlwidth:w,vlheight:h});
   const field=(id,a,x,y,required="1")=>({idstruct:id,fgtype:"3",oidattributemodel:a,fgrequired:required,vlposx:x,vlposy:y,vlwidth:50,vlheight:20});
@@ -58,11 +58,28 @@ test("save outcome is passed through without being turned into success",async()=
 });
 test("comparison keeps literals, comments, token limits, operators and line breaks",()=>{
   for(const [x,y] of [["ALERT('AB')","ALERT('A B')"],["a b = 1","ab = 1"],["// nota um","// notaum"],["x = 1\ny = 2","x = 1 y = 2"],
-    ["// a\nx = 1","// a x = 1"],["t = 'a\nb'","t = 'a b'"],["x <> ''","x < > ''"],["x = 1 2","x = 12"],["t = 'a  b'","t = 'a b'"],["","x"]])
+    ["// a\nx = 1","// a x = 1"],["t = 'a\nb'","t = 'a b'"],["x <> ''","x < > ''"],["x = 1 2","x = 12"],["t = 'a  b'","t = 'a b'"],["","x"],["ALERT('A B')","ALERT('A\u00a0B')"],['ALERT("A B")','ALERT("A\u00a0B")'],["ALERT('A\u2003B')","ALERT('A B')"]])
     a.equal(sameCode(x,y),false,x+" | "+y);
-  for(const [x,y] of [["x = DIA(h)","x=DIA( h )"],["x = 1\n\n\ny = 2\n","x = 1\ny = 2"],["t = 'a b'","t\u00a0=\u00a0'a\u00a0b'"],["    SE (a)","SE(a)"],["ação = 1","ação  =  1"]])
+  for(const [x,y] of [["x = DIA(h)","x=DIA( h )"],["x = 1\n\n\ny = 2\n","x = 1\ny = 2"],["t = 'a b'","t\u00a0=\u00a0'a b'"],["    SE (a)","SE(a)"],["ação = 1","ação  =  1"]])
     a.equal(sameCode(x,y),true,x+" | "+y);
   a.equal(sameCode("t = 'it\\'s // não' + \"a 'b\"","t='it\\'s // não'+\"a 'b\""),true);
+});
+test("a save that changes only spacing is not taken as the same text",async()=>{
+  const p=pair("x = 1");p.n.save=async()=>{p.external("x=1");return {ok:true,status:"answered"};};
+  a.equal((await p.b.run("save")).ok,false);a.equal(p.b.pull(),"diverged");a.equal(p.e.read(),"x = 1");a.equal(p.n.read(),"x=1");
+});
+test("rule identity needs origin, revision, item and event, and refuses conflicts",()=>{
+  const at=(...urls)=>{let win=null;for(const url of urls){const next={location:new URL(url),document:{}};next.parent=win||next;win=next;}return ruleKey(win);};
+  const editor="https://a.test/se/generic/gn_editor/1.0/editor.php?",full=editor+"oidrevisionform=r&oidstructform=i&idfield=3";
+  const key=at(full);a.ok(key);
+  a.equal(at(full+"&cdformula=9"),key); // Muda quando a regra nova é gravada.
+  a.equal(at(full,editor),key);a.equal(at(full,"about:blank"),key);a.equal(at("https://a.test/app?idfield=8",full),key);
+  a.equal(at(editor+"OidRevisionForm=r&IDFIELD=3",editor+"oidstructform=i"),key);
+  const others=[full.replace("a.test","b.test"),full.replace("form=r","form=r2"),full.replace("form=i","form=i2"),full.replace("form=i","form="),full.replace("=3","=4"),full.replace("form=r&","form=r%7Ci&")].map(u=>at(u));
+  a.equal(new Set([key,...others]).size,7);a.ok(others.every(Boolean));
+  for(const urls of [[editor+"oidrevisionform=r&idfield=3"],[editor+"oidrevisionform=r&oidstructform=i"],[editor+"oidstructform=i&idfield=3"],[full.replace("=3","=")],
+    [full+"&idfield=4"],[full,editor+"idfield=4"],["https://a.test/app?"+full.split("?")[1]]])a.equal(at(...urls),"",urls.join(" > "));
+  const hidden={location:new URL(full),document:{}};hidden.parent={get location(){throw Error("outra origem");}};a.equal(ruleKey(hidden),key);
 });
 test("calls report the end of their own parentheses, or of the document when incomplete",()=>{
   const code="d = DIA(HOJE())\nx = ACAO(')';(a))\ny = DIA(1";

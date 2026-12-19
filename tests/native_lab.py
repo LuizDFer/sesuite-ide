@@ -59,6 +59,8 @@ function render(){
     out+=esc(model.slice(last,c.from))+open+c.name+({href:'</a>',plain:'',line:''}[opt.click]??'</span>');last=to;
   });
   out+=esc(model.slice(last));
+  if(opt.spaces==='nbsp')out=out.replace(/ (?![^<]*>)/g,'&nbsp;');       // espaço comum desenhado como NBSP
+  if(opt.spaces==='plain')out=out.replace(/\u00a0/g,' ');                 // NBSP da fórmula desenhado como espaço
   box().innerHTML=out.split('\n').map(l=>(opt.click==='line'?'<div onclick="openFunction(0)">':'<div>')+(l||'&nbsp;')+'</div>').join('');
 }
 function argsOf(i){const c=parse(model)[i];return model.slice(c.from,c.to);}
@@ -126,7 +128,7 @@ class Lab:
                 q = {k: v[0] for k, v in parse_qs(url.query).items()}
                 lab.requests.append(url.path)
                 opt = {"trigger": q.get("trigger", "keyup"), "dialog": q.get("dialog", "popup"), "click": q.get("click", "onclick"),
-                       "save": q.get("save", ""), "delay": q.get("delay", "0"), "late": q.get("late", "0"),
+                       "save": q.get("save", ""), "delay": q.get("delay", "0"), "late": q.get("late", "0"), "spaces": q.get("spaces", ""),
                        "period": q.get("period", "200")}
                 query = html.escape(url.query)
                 if url.path == "/popup":
@@ -137,6 +139,8 @@ class Lab:
                 if url.path == "/ribbon":
                     return self.reply('<meta charset="utf-8"><body>' + RIBBON)
                 if url.path.endswith("/frames.php"):
+                    if "bare" in q:  # identidade da regra só no documento ancestral
+                        query = "&amp;".join(f"{k}={v}" for k, v in q.items() if k not in ("idfield", "oidrevisionform", "oidstructform", "bare"))
                     return self.reply(f'<html><frameset rows="60,*"><frame src="/ribbon"><frame src="/se/generic/gn_editor/1.0/editor_frame.php?{query}&noribbon=1"></frameset></html>')
                 if url.path.endswith("/editor_frame.php"):
                     ribbon = "" if "noribbon" in q else RIBBON
@@ -157,6 +161,8 @@ class Lab:
                     sleep(5.5)
                 if "save=lose" not in query:
                     lab.stored = body["txformula"][0].replace("\r\n", "\n")
+                if "save=respace" in query:
+                    lab.stored = lab.stored.replace(" = ", "=")
                 lab.saves += 1
                 self.send_response(303)
                 self.send_header("Location", "/se/generic/gn_editor/1.0/editor_frame.php?" + query)
