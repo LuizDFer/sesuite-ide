@@ -71,8 +71,8 @@
   function editorTheme(opts){
     const border="1px solid "+opts.selection, focus="1px solid "+opts.accent;
     // Busca e navegação usam a mesma faixa da linha de comandos, embaixo.
-    const panel={padding:"4px 12px",borderTop:border,backgroundColor:opts.surface,color:opts.foreground,font:"14px/20px "+MONO};
-    const field={font:"inherit",color:opts.foreground,backgroundColor:opts.background,backgroundImage:"none",border,borderRadius:"0",padding:"1px 6px",margin:"0"};
+    const panel={padding:"2px 12px 3px",borderTop:border,backgroundColor:opts.surface,color:opts.foreground,font:"14px/20px "+MONO};
+    const field={font:"inherit",color:opts.foreground,backgroundColor:opts.background,backgroundImage:"none",border,borderRadius:"0",padding:"0 6px",margin:"0"};
     const button={font:"inherit",color:opts.foreground,backgroundColor:"transparent",backgroundImage:"none",border:"none",borderRadius:"0",padding:"2px 6px",margin:"0",cursor:"pointer"};
     return {
       "&":{backgroundColor:opts.background,color:opts.foreground,colorScheme:"dark"},
@@ -139,7 +139,7 @@
       .catalog div{break-inside:avoid;padding-bottom:6px}.catalog span{display:block;padding:0 12px;color:${opts.gutter}}
       .catalog button{display:block;width:100%;padding:0 12px;text-align:left}.catalog button:focus{background:${opts.selection};outline:0}
       .command{position:relative;z-index:2;flex:none;display:flex;height:28px;align-items:center;padding:0 12px;background:${opts.surface};border-top:1px solid ${opts.selection}}
-      .command>span{flex:none;width:2ch;color:${opts.accent}}.entry{position:relative;flex:1;min-width:0;height:20px}
+      .command>span{flex:none;width:2ch;color:${opts.gutter}}.entry{position:relative;flex:1;min-width:0;height:20px}
       .entry input{position:relative;width:100%;height:20px;padding:0;border:0;background:transparent;outline:0}
       .entry div{position:absolute;inset:0;overflow:hidden;white-space:pre;color:${opts.gutter};pointer-events:none}.entry i{font-style:normal;visibility:hidden}
       .options{position:absolute;left:-1px;bottom:100%;display:flex;flex-direction:column-reverse;width:min(440px,100%);max-height:min(188px,50vh);overflow:auto;overflow-anchor:none;padding:4px 0;background:${opts.surface};border:1px solid ${opts.selection}}
@@ -155,15 +155,31 @@
       .cm-foldGutter span[title="Recolher bloco"]{opacity:0}.cm-gutters:hover .cm-foldGutter span{opacity:1}
       .editor .se-fold,.editor .cm-foldPlaceholder{background:transparent!important;border:0!important;box-shadow:none!important;color:${opts.foreground};opacity:.65;border-radius:0;display:inline;margin:0 .28em;padding:0 .1em;cursor:pointer;user-select:none}
       .editor .se-fold:hover,.editor .cm-foldPlaceholder:hover{background:${opts.selection}55!important;color:${opts.accent};opacity:1}
-      .editor .cm-panels{background:transparent!important;color:${opts.foreground};border:0!important}
-      .editor .cm-search{display:flex;flex-wrap:wrap;align-items:center;gap:4px 2px;padding-right:34px}
-      .editor .cm-search .cm-textfield{width:min(300px,100%);margin-right:8px}.editor .cm-search br{display:none}
-      .editor .cm-search label{position:relative;font-size:inherit!important;padding:2px 6px;color:${opts.gutter};cursor:pointer}.editor .cm-search label:hover{color:${opts.foreground}}.editor .cm-search label:has(:checked){color:${opts.accent}}
-      .editor .cm-search label:has(:focus-visible){outline:1px solid ${opts.accent};outline-offset:-1px}.editor .cm-search input[type=checkbox]{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
-      .editor :is(.cm-search [name=close],.cm-dialog-close){position:absolute;top:6px!important;right:10px;width:24px;height:24px;padding:0;font:18px/24px ${MONO}!important}
-      .editor .cm-dialog .cm-dialog-close{top:3px!important}
-      .editor .cm-dialog{padding-right:34px}.editor .cm-dialog form{display:flex;align-items:center;gap:4px}.editor .cm-dialog label{display:flex;align-items:center;gap:8px;font-size:inherit!important}.editor .cm-dialog input{width:80px}
+      .editor .cm-panels{background:transparent!important;color:${opts.foreground};border:0!important;container-type:inline-size}
+      .editor .cm-search{display:flex;align-items:center;gap:0}.editor .cm-panel:is(.cm-search,.cm-dialog){padding-right:36px!important}.editor .cm-search br{display:none}
+      .editor :is(.cm-search,.cm-dialog) :is(input,button,label){height:22px;margin:0!important;font-size:inherit!important;line-height:20px;vertical-align:middle}
+      .editor .cm-search .cm-textfield{flex:0 1 32ch;min-width:14ch;margin-right:4px!important}
+      .editor .cm-search :is(.cm-button,label){flex:none;padding:1px 6px;color:${opts.gutter};cursor:pointer}
+      .editor .cm-search :is(.cm-button,label):hover{color:${opts.foreground};background:${opts.selection}80}
+      .editor .cm-search :is([name=next],[name=prev]){width:24px;padding:1px 0;font-size:0!important;text-align:center}
+      .editor .cm-search [name=next]::before{content:"↓";font-size:14px}.editor .cm-search [name=prev]::before{content:"↑";font-size:14px}
+      .editor .cm-search [name=select]{margin-right:8px!important}
+      .editor .cm-search label{position:relative;white-space:nowrap}.editor .cm-search label:has(:checked){color:${opts.foreground};background:${opts.selection}}
+      .editor .cm-search label:has(:focus-visible){outline:1px solid ${opts.accent};outline-offset:-1px}.editor .cm-search input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+      .editor .cm-search input[name=replace]{margin-left:16px!important}
+      .editor :is(.cm-search [name=close],.cm-dialog-close){position:absolute;top:2px!important;right:8px;width:24px;height:22px;padding:0;color:${opts.gutter}!important;font:16px/22px ${MONO}!important}
+      .editor :is(.cm-search [name=close],.cm-dialog-close):hover{color:${opts.foreground}!important;background:${opts.selection}80!important}
+      .editor .cm-dialog form{display:flex;align-items:center;gap:0}.editor .cm-dialog label{display:flex;align-items:center;gap:8px;color:${opts.gutter}}.editor .cm-dialog input{width:9ch;color:${opts.foreground}}
+      .editor .cm-dialog .cm-button{margin-left:4px!important;padding:1px 6px;color:${opts.gutter}}.editor .cm-dialog .cm-button:hover{color:${opts.foreground}}
       .editor:not(.replace-open) .cm-search :is([name=replace],[name=replaceAll]){display:none}
+      /* Sem espaço para uma linha só, a substituição desce alinhada sob a busca; nenhum botão fica sozinho. */
+      @container (max-width:920px){
+        .editor.replace-open .cm-search{display:grid;grid-template-columns:minmax(14ch,32ch) repeat(6,auto) 1fr;row-gap:2px;justify-items:start}
+        .editor.replace-open .cm-search .cm-textfield{width:100%;min-width:0}
+        .editor.replace-open .cm-search input[name=replace]{margin-left:0!important;grid-column:1}
+        .editor.replace-open .cm-search button[name=replace]{grid-column:2/5}
+        .editor.replace-open .cm-search [name=replaceAll]{grid-column:5/-1}
+      }
     `;
     shadow.append(style,container);
     const header=surface.createElement("header"), host=surface.createElement("div"), error=surface.createElement("div");

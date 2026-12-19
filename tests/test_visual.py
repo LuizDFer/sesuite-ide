@@ -85,6 +85,10 @@ with sync_playwright() as p:
         wait_visible(search.locator("input[name=replace]"))
         assert css(search.locator("input[name=replace]"),"backgroundColor")==rgb(config["background"])
         assert search.bounding_box()["width"]<=size[0]
+        # Uma faixa em janela larga; duas na compacta, sem controle isolado em linha própria.
+        assert search.bounding_box()["height"]<=(29 if size[0]>=1024 else 53),search.bounding_box()
+        row=lambda sel:round(search.locator(sel).bounding_box()["y"])
+        assert row("button[name=replaceAll]")==row("button[name=replace]")==row("input[name=replace]")
         screenshot(page,f"{label}-replace")
         page.keyboard.press("Escape")
         search.wait_for(state="hidden")
