@@ -1,20 +1,22 @@
-# SESuite IDE — 0.6.0 alpha (experimental)
+# SESuite IDE — 0.6.1 alpha (experimental)
 
 O editor original do SESuite é o motor; o CodeMirror é a interface; a extensão conecta os dois. **Testada só em laboratório fictício. Ainda não homologada no SESuite real.** Roteiro: [HOMOLOGACAO.md](HOMOLOGACAO.md).
 
-## Ponte nativa (0.6.0)
+## Ponte nativa (0.6)
 
-- **Sincronização:** o que se digita vai para o textarea original depois de uma pausa curta; o que o SESuite muda aparece na IDE (Ctrl+Z recupera a versão anterior). Se os dois lados mudarem ao mesmo tempo, vale a versão do SESuite.
-- **Confirmação:** antes de abrir diálogo, salvar ou verificar erros, a ponte espera a área de apresentação original mostrar exatamente a fórmula atual. Se isso não acontecer, nenhum comando é acionado: a IDE fecha e o código fica no editor original.
-- **Funções:** nomes de função ficam sublinhados. Clique, ou seleção + Enter, aciona o elemento original daquela ocorrência e abre o popup do próprio SESuite. A ocorrência é localizada pela posição no texto, então repetidas, aninhadas e movidas não se confundem. Se o elemento não for inequívoco, a IDE avisa e não clica.
+- **Sincronização:** o que se digita vai para o textarea original depois de uma pausa curta; o que o SESuite muda aparece na IDE. Se os dois lados mudarem, ou se um diálogo falhar no meio, nada é sobrescrito: as duas versões ficam guardadas, os comandos são bloqueados e uma barra pergunta qual manter. A versão preterida continua no Ctrl+Z.
+- **Confirmação:** antes de abrir diálogo, salvar ou verificar erros, a ponte espera a área de apresentação original mostrar exatamente a fórmula atual **e ter sido redesenhada depois da última escrita**. A comparação ignora só espaços sem significado: textos entre aspas, comentários, separação de palavras e quebras de linha precisam ser iguais. Se isso não acontecer, nenhum comando é acionado: a IDE fecha e o código fica no editor original.
+- **Funções:** nomes de função ficam sublinhados. Clique, ou seleção + Enter, aciona o elemento original daquela ocorrência e abre o popup do próprio SESuite. A ocorrência é localizada pela posição no texto, então repetidas, aninhadas e movidas não se confundem. Se o elemento não for inequívoco, a IDE avisa e não clica. Cada pedido gera uma única ação nativa. Uma seleção que abrange várias funções não abre nenhuma.
 - **Salvar, Salvar e sair, Verificar erros:** acionam os botões originais, encontrados pelo rótulo visível. Compilação, mensagens, contra-senha e gravação continuam sendo do SESuite.
+- **Resultado do salvamento:** apertar o botão não conta como salvo. A IDE diferencia recusado, cancelado, sem resposta e respondido sem confirmação, e nunca repete o comando sozinha. Só trata como confirmado quando o SESuite recarrega a regra com o texto enviado.
+- **Rascunho:** ao salvar ou fechar a janela com texto não confirmado, a IDE guarda o rascunho na memória da sessão do navegador (`storage.session`), por aba e regra. Se a regra voltar sem ele, uma barra oferece recuperar. Nada vai para disco ou rede; some ao fechar o navegador ou remover a autorização.
 - **Abertura segura:** a IDE só cobre a tela se encontrar a apresentação da fórmula e o botão Salvar. Caso contrário o original fica intacto, o ícone mostra `ORIG` e as opções trazem um diagnóstico local (estrutura de elementos, sem o texto da regra nem valores de endereço).
 - **Sem retorno manual:** não há botão de voltar ao original. O ícone, com a IDE aberta, só atualiza os dados do formulário.
 - **Cobertura sem `showModal()`:** um diálogo modal deixa inerte o resto do documento, inclusive os popups internos do SESuite. A IDE usa `popover="manual"`, que fica por cima sem bloquear, e sai da frente enquanto um diálogo interno está aberto.
 
 ### Metadados e extensões antigas
 
-Autocomplete (SESuite Autocomplete 0.2.0) e snippets `hide`, `show`, `disable`, `enable`, `require`, `load` (Smart Tools 0.5.0, regras sem alteração) usam um catálogo único, guardado só na sessão por origem e revisão.
+Autocomplete (SESuite Autocomplete 0.2.0) e snippets `hide`, `show`, `disable`, `enable`, `require`, `load` (Smart Tools 0.5.0; em `campo:`, `show`, `disable` e `hide` agora geram a mesma linha das opções do autocomplete) usam um catálogo único, guardado só na sessão por origem e revisão.
 
 - Sem domínio autorizado: usa apenas o que já está carregado na janela.
 - Com domínio autorizado nas opções: pode fazer uma descoberta e uma exportação do formulário, no máximo uma vez por minuto por origem, com cache de 20 minutos. Digitar nunca gera requisição.
@@ -27,13 +29,15 @@ Autocomplete (SESuite Autocomplete 0.2.0) e snippets `hide`, `show`, `disable`, 
 | Área de edição atualiza a área de apresentação; existem Save, Save and exit e Check for errors | Documentado pela SoftExpert |
 | Editor em `gn_editor`, com formulário próprio e gravação do código compilado | Visto no código público do sesuite-mcp |
 | `preEditor_tx` é o campo de texto | Confirmado antes na instalação do usuário |
-| A apresentação mostra a fórmula com o mesmo texto, sem contar espaços | **Hipótese.** Se for falsa, a IDE não abre (`ORIG`) |
+| A apresentação mostra o mesmo texto, com as mesmas linhas; só muda espaço sem significado | **Hipótese.** Se for falsa, a IDE não abre (`ORIG`); o diagnóstico informa `representacaoParecida` |
+| Salvar recarrega a janela com a fórmula gravada | Visto no sesuite-mcp. Se for diferente, a IDE avisa que a gravação não foi confirmada |
+| Funções aninhadas, como `DIA(HOJE())`, não compilam | Registrado no sesuite-mcp. Os testes de edição ainda as usam; a homologação usa variáveis intermediárias |
 | Evento que atualiza a apresentação | **Desconhecido.** A ponte tenta teclas/input, change e blur, e confere o resultado na tela |
 | Popup em janela ou camada interna; rótulos exatos dos botões; contra-senha | **Homologar** |
 
 ## Abertura automática opcional (0.5.5)
 
-Nas opções da extensão, informe o endereço do SESuite e clique em **Autorizar e ativar**. O navegador pede acesso persistente apenas ao host escolhido; ele pode tecnicamente permitir acesso às páginas desse host, mas o script registrado roda somente nos caminhos do editor clássico, em janelas de regra com `classname=formeditor`. Reabra a regra. A IDE abre uma vez após o carregamento, se identificar um único editor com nome conhecido (`preEditor_tx`, `formula` ou `txformula`). Casos ambíguos ou outros layouts continuam no modo manual. Depois de salvar, a página do SESuite recarrega e a IDE abre de novo. Para desativar, use **Desativar e remover acesso** nas opções. Nenhuma permissão de site é concedida na instalação; o acesso também permite a captura de metadados descrita acima. O modo automático precisa de homologação no SESuite real.
+Nas opções da extensão, informe o endereço do SESuite e clique em **Autorizar e ativar**. O navegador pede acesso persistente apenas ao host escolhido; ele pode tecnicamente permitir acesso às páginas desse host, mas o script registrado roda somente nos caminhos do editor clássico, em janelas de regra com `classname=formeditor`. Reabra a regra. A IDE abre após o carregamento (com novas tentativas por até 15 segundos, para editores que surgem depois), se identificar um único editor com nome conhecido (`preEditor_tx`, `formula` ou `txformula`). Casos ambíguos ou outros layouts continuam no modo manual. Depois de salvar, a página do SESuite recarrega e a IDE abre de novo. Para desativar, use **Desativar e remover acesso** nas opções. Nenhuma permissão de site é concedida na instalação; o acesso também permite a captura de metadados descrita acima. O modo automático precisa de homologação no SESuite real.
 
 ## Ações editáveis (0.5.4)
 
@@ -41,7 +45,7 @@ Nas opções da extensão, informe o endereço do SESuite e clique em **Autoriza
 - `require` + Tab: exibe, habilita e torna os campos dos fieldsets confirmados requeridos. Use somente onde essa obrigatoriedade é desejada.
 - Ambos geram uma única atribuição por fieldset, concatenando ACAOITEMGRAFICO e ACAOGRUPO com E. Requerido e Recarregar ficam apenas em ACAOGRUPO.
 - O autocomplete de ACAOGRUPO oferece as combinações editável requerido e editável não requerido; ACAOITEMGRAFICO oferece somente ações gráficas válidas. As funções individuais continuam independentes.
-- `hide`, `disable` e `show` permanecem iguais. Nenhuma requisição ou permissão adicional.
+- Em fieldsets, `hide`, `disable` e `show` permanecem iguais. Nenhuma requisição ou permissão adicional.
 
 ## Janela da regra e contexto do formulário (0.5.3)
 
@@ -122,7 +126,7 @@ A validação da versão atual está em Actions. Testar manualmente no laborató
 ## Instalação (somente homologação autorizada)
 Em `edge://extensions` ou `chrome://extensions`, ative o modo de desenvolvedor e carregue a pasta `extension` sem pacote. Abra a regra e clique no ícone, ou autorize o endereço nas opções para abrir sozinha. Para desistir, desative a extensão e reabra a regra.
 
-Permissões: activeTab, scripting e storage. O acesso persistente é opcional e só para o endereço aprovado. Nenhum código, token ou formulário sai do navegador; as requisições descritas acima vão somente ao próprio SESuite. Não há recuperação de rascunho após fechamento forçado do navegador.
+Permissões: activeTab, scripting e storage. O acesso persistente é opcional e só para o endereço aprovado. Nenhum código, token ou formulário sai do navegador; as requisições descritas acima vão somente ao próprio SESuite. O rascunho não sobrevive ao fechamento do navegador.
 
 ## Desenvolvimento
 - `extension/` é a única pasta carregada pelo navegador: `activation.js` (detecção e abertura), `bridge.js` (ponte), `page.js` (clique no mundo da página), `editor.js` (interface), `capture.js` e `catalog.js` (metadados), `language.js` (autocomplete), `snippets.js` e opções.
@@ -132,7 +136,7 @@ Permissões: activeTab, scripting e storage. O acesso persistente é opcional e 
 
 ## Decisões
 - CodeMirror 6 local, estilo discreto, ghost text, sem indicadores visuais de atalhos durante a edição; os comandos mostram atalhos na paleta.
-- Bridge com estado único ativo, comparação do conteúdo antes de operações nativas, bloqueio de concorrência e confirmação pelo resultado na tela.
+- Bridge com estado único ativo, comparação do conteúdo antes de operações nativas, bloqueio de concorrência, confirmação pelo resultado na tela e nenhuma sobrescrita em divergência.
 - `hide`/`disable`: todos os fieldsets confirmados, ações concatenadas com E. `show`: blocos SE separados, sem SENAO, NULO nem x=0; obrigatório confirmado (fgrequired=1) ou, na falta, até cinco campos do fieldset unidos por OU, com preferência por campo sobre lista, associação por geometria estrita, lista apenas com relacionamento e coluna exibida conhecidos. Sem garantia de que a obrigatoriedade está vigente em todas as atividades; campo automático não inferido. Fieldsets sem campo confirmado são listados e só os demais são gerados, após confirmação.
 - Temas importáveis/exportáveis por JSON, numeração/inline/snippets configuráveis. Remapeamento de atalhos, catálogo completo de funções da ribbon e adaptação responsiva ainda não implementados.
 
