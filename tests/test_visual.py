@@ -94,6 +94,7 @@ with sync_playwright() as p:
         assert css(nav,"backgroundColor")==rgb(config["surface"])
         assert css(nav.locator("input"),"backgroundColor")==rgb(config["background"])
         assert css(nav.locator("button[type=submit]"),"backgroundImage")=="none"
+        assert nav.bounding_box()["height"]<=36 and css(nav.locator("label"),"fontSize")==css(nav.locator("button[type=submit]"),"fontSize")
         screenshot(page,f"{label}-goto")
         nav.locator("input").press("Escape")
         nav.wait_for(state="hidden")
@@ -131,6 +132,8 @@ with sync_playwright() as p:
         area=menu.bounding_box()
         assert area["x"]>=0 and area["x"]+area["width"]<=size[0] and area["y"]+area["height"]<=size[1],area
         assert menu.evaluate("e=>e.scrollWidth<=e.clientWidth")
+        page.get_by_role("menuitem",name="DIA",exact=True).hover()
+        assert menu.locator("button").evaluate_all("els=>els.filter(e=>getComputedStyle(e).backgroundColor!=='rgba(0, 0, 0, 0)').map(e=>e.textContent)")==["DIA"]
         screenshot(page,f"{label}-catalog")
         page.keyboard.press("Escape")
         menu.wait_for(state="hidden")

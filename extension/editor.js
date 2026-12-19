@@ -137,7 +137,7 @@
       .editor{flex:1;min-height:0;position:relative;isolation:isolate}.cm-editor{height:100%;font-size:${opts.fontSize}px}
       .catalog{position:absolute;z-index:3;top:27px;left:6px;width:min(592px,calc(100% - 12px));max-height:calc(100% - 40px);overflow:auto;columns:3 170px;column-gap:0;padding:6px 0;background:${opts.surface};border:1px solid ${opts.selection}}
       .catalog div{break-inside:avoid;padding-bottom:6px}.catalog span{display:block;padding:0 12px;color:${opts.gutter}}
-      .catalog button{display:block;width:100%;padding:0 12px;text-align:left}.catalog button:is(:hover,:focus){background:${opts.selection};outline:0}
+      .catalog button{display:block;width:100%;padding:0 12px;text-align:left}.catalog button:focus{background:${opts.selection};outline:0}
       .command{position:relative;z-index:2;flex:none;display:flex;height:28px;align-items:center;padding:0 12px;background:${opts.surface};border-top:1px solid ${opts.selection}}
       .command>span{flex:none;width:2ch;color:${opts.accent}}.entry{position:relative;flex:1;min-width:0;height:20px}
       .entry input{position:relative;width:100%;height:20px;padding:0;border:0;background:transparent;outline:0}
@@ -161,7 +161,8 @@
       .editor .cm-search label{position:relative;font-size:inherit!important;padding:2px 6px;color:${opts.gutter};cursor:pointer}.editor .cm-search label:hover{color:${opts.foreground}}.editor .cm-search label:has(:checked){color:${opts.accent}}
       .editor .cm-search label:has(:focus-visible){outline:1px solid ${opts.accent};outline-offset:-1px}.editor .cm-search input[type=checkbox]{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
       .editor :is(.cm-search [name=close],.cm-dialog-close){position:absolute;top:6px!important;right:10px;width:24px;height:24px;padding:0;font:18px/24px ${MONO}!important}
-      .editor .cm-dialog{display:flex;align-items:center}.editor .cm-dialog label{display:flex;align-items:center;gap:8px}.editor .cm-dialog input{width:80px}
+      .editor .cm-dialog .cm-dialog-close{top:3px!important}
+      .editor .cm-dialog{padding-right:34px}.editor .cm-dialog form{display:flex;align-items:center;gap:4px}.editor .cm-dialog label{display:flex;align-items:center;gap:8px;font-size:inherit!important}.editor .cm-dialog input{width:80px}
       .editor:not(.replace-open) .cm-search :is([name=replace],[name=replaceAll]){display:none}
     `;
     shadow.append(style,container);
@@ -629,7 +630,7 @@
       const list=commands().filter(c=>c.group);
       catalogMenu.replaceChildren(...[...new Set(list.map(c=>c.group))].map(name=>{
         const group=el("div");group.setAttribute("role","group");group.setAttribute("aria-label",name);
-        group.append(el("span","",name),...list.filter(c=>c.group===name).map(c=>{const b=el("button","",c.name);b.setAttribute("role","menuitem");b.onclick=()=>execute(c);return b;}));
+        group.append(el("span","",name),...list.filter(c=>c.group===name).map(c=>{const b=el("button","",c.name);b.setAttribute("role","menuitem");b.onpointermove=()=>b.focus();b.onclick=()=>execute(c);return b;}));
         return group;
       }));
       catalogMenu.hidden=false;functionsButton.setAttribute("aria-expanded","true");catalogMenu.querySelector("button").focus();view.dispatch({});
