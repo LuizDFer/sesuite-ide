@@ -69,7 +69,7 @@
     return {from,to:a.length-end,insert:b.slice(from,b.length-end)};
   }
   function editorTheme(opts){
-    const border="1px solid "+opts.selection, focus="1px solid "+opts.accent;
+    const border="1px solid "+opts.selection, focus="1px solid "+opts.foreground+"50";
     // Busca e navegação usam a mesma faixa da linha de comandos, embaixo.
     const panel={padding:"2px 12px 3px",borderTop:border,backgroundColor:opts.surface,color:opts.foreground,font:"14px/20px "+MONO};
     const field={font:"inherit",color:opts.foreground,backgroundColor:opts.background,backgroundImage:"none",border,borderRadius:"0",padding:"0 6px",margin:"0"};
@@ -130,7 +130,7 @@
       .workspace{position:relative;display:flex;flex-direction:column;height:100%;overflow:hidden;background:${opts.background};color:${opts.foreground};font:14px/20px ${MONO};color-scheme:dark;scrollbar-width:thin;scrollbar-color:${opts.selection} transparent}
       input::selection{background:${opts.selection};color:inherit}
       button{border:0;border-radius:0;background:transparent;margin:0;cursor:pointer}button:disabled{cursor:default}
-      :is(button,input):focus-visible{outline:1px solid ${opts.accent};outline-offset:-1px}
+      :is(button,input):focus-visible{outline:1px solid ${opts.foreground}50;outline-offset:-1px}
       header{height:28px;flex:none;display:flex;align-items:stretch;padding:0 6px;background:${opts.surface};border-bottom:1px solid ${opts.selection}80}
       header button{padding:0 8px;color:${opts.foreground};opacity:.78}header button:hover:enabled,header button[aria-expanded=true]{opacity:1;background:${opts.selection}80}header button:disabled{opacity:.35}
       header .first{margin-right:auto}
@@ -165,7 +165,7 @@
       .editor .cm-search [name=next]::before{content:"↓";font-size:14px}.editor .cm-search [name=prev]::before{content:"↑";font-size:14px}
       .editor .cm-search [name=select]{margin-right:8px!important}
       .editor .cm-search label{position:relative;white-space:nowrap}.editor .cm-search label:has(:checked){color:${opts.foreground};background:${opts.selection}}
-      .editor .cm-search label:has(:focus-visible){outline:1px solid ${opts.accent};outline-offset:-1px}.editor .cm-search input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+      .editor .cm-search label:has(:focus-visible){outline:1px solid ${opts.foreground}50;outline-offset:-1px}.editor .cm-search input[type=checkbox]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
       .editor .cm-search input[name=replace]{margin-left:16px!important}
       .editor :is(.cm-search [name=close],.cm-dialog-close){position:absolute;top:2px!important;right:8px;width:24px;height:22px;padding:0;color:${opts.gutter}!important;font:16px/22px ${MONO}!important}
       .editor :is(.cm-search [name=close],.cm-dialog-close):hover{color:${opts.foreground}!important;background:${opts.selection}80!important}
