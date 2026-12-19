@@ -1,4 +1,5 @@
-// One local notification per loaded rule window. No polling or network request.
+// Avisa uma vez por janela (ou frame) de regra carregada, inclusive após o SESuite recarregar ao salvar.
+// Sem requisições e sem verificação periódica.
 (()=>{
   const url=new URL(location.href);
   if(!/\/generic\/gn_editor(?:\/|$)/i.test(url.pathname)||

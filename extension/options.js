@@ -40,7 +40,7 @@ $("autoEnable").onclick=async()=>{
     const scripts=await chrome.scripting.getRegisteredContentScripts({ids:[autoId]});
     if(scripts.length)await chrome.scripting.unregisterContentScripts({ids:[autoId]});
     await chrome.storage.local.set({autoOrigin:chosen.origin});
-    await chrome.scripting.registerContentScripts([{id:autoId,matches:[chosen.match],js:["auto.js"],runAt:"document_idle",allFrames:false,persistAcrossSessions:true}]);
+    await chrome.scripting.registerContentScripts([{id:autoId,matches:[chosen.match],js:["auto.js"],runAt:"document_idle",allFrames:true,persistAcrossSessions:true}]);
     await autoState();
   }catch{
     if(granted&&chosen){
@@ -68,3 +68,12 @@ $("autoDisable").onclick=async()=>{
   }catch{await autoState().catch(()=>{});$("autoStatus").textContent="A revogação não foi confirmada. Confira o acesso ao site no navegador.";}
 };
 autoState().catch(()=>{$("autoStatus").textContent="Configuração indisponível.";});
+
+// Último diagnóstico da ponte. Fica só na memória da sessão do navegador.
+async function showDiagnostic(){
+  const {diagnostic}=await chrome.storage.session.get("diagnostic");
+  $("diagnostic").textContent=diagnostic?JSON.stringify(diagnostic,null,1):"Nenhum. Abra uma regra com a extensão ativa.";
+}
+$("copyDiagnostic").onclick=async()=>{await navigator.clipboard.writeText($("diagnostic").textContent);$("diagnosticStatus").textContent="Copiado. Revise antes de compartilhar.";};
+chrome.storage.session.onChanged?.addListener(showDiagnostic);
+showDiagnostic();

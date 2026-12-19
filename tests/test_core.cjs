@@ -1,20 +1,12 @@
-const {test}=require("node:test"),a=require("node:assert/strict"),{Bridge}=require("../extension/bridge.js"),S=require("../extension/snippets.js"),L=require("../extension/language.js");
+const {test}=require("node:test"),a=require("node:assert/strict"),{Bridge}=require("../extension/bridge.js"),C=require("../extension/catalog.js"),S=require("../extension/snippets.js"),L=require("../extension/language.js");
 function fixture(){
   const group=(id,x,y,w,h)=>({idstruct:id,fgtype:"7",vlposx:x,vlposy:y,vlwidth:w,vlheight:h});
   const field=(id,a,x,y,required="1")=>({idstruct:id,fgtype:"3",oidattributemodel:a,fgrequired:required,vlposx:x,vlposy:y,vlwidth:50,vlheight:20});
   return {formData:{r:{oid:"r"}},oidentity:"e",entityList:{e:{idname:"tab"}},AttListData:{a:{oidattrmodel:"a",idname:"executor"},b:{oidattrmodel:"b",idname:"nome"}},itemList:{g:group("fdPai",0,0,500,500),h:group("fdFilho",10,50,300,300),f:field("iptExecutor","a",20,60),j:field("iptNome","b",350,20)}};
 }
-test("nested, required, IDs, snippets",()=>{const c=S.normalize(fixture(),"r");a.equal(c.groups[1].parent,"fdPai");a.equal(c.fields[0].parent,"fdFilho");a.match(S.generate(c,"hide"),/Ocultar,Desabilitar.* E ACAOGRUPO/);a.match(S.generate(c,"disable"),/Exibir,Desabilitar/);const show=S.generate(c,"show");a.match(show,/fdPai = VALORCAMPO\('tab';'nome'\)/);a.match(show,/fdFilho = VALORCAMPO\('tab';'executor'\)/);a.doesNotMatch(show,/NULO|SENAO|x = 0/);});
-test("editable and required snippets retain one pair per fieldset, with no graphic requirement",()=>{
-  const c=S.normalize(fixture(),"r");
-  for(const [cmd,group] of [["enable","Exibir,Habilitar,Recarregar"],["require","Exibir,Habilitar,Requerido,Recarregar"]]){
-    a.deepEqual(S.generate(c,cmd).split("\n"),c.groups.map(g=>"x = ACAOITEMGRAFICO('"+g.id+"';'Exibir,Habilitar';'') E ACAOGRUPO('"+g.id+"';'"+group+"';'')"));
-    a.throws(()=>S.generate({groups:[]},cmd),/Nenhum fieldset/);
-  }
-  a.deepEqual(S.commands,["hide","show","disable","enable","require"]);
-});
+const normalize=f=>C.catalog(C.normalizeExport({form:f}));
 test("editable presets and requirement are offered only where compatible",()=>{
-  const c=S.normalize(fixture(),"r");
+  const c=normalize(fixture());
   const line="x = ACAOGRUPO('fdPai';'Ex';'')";
   const pos=line.indexOf("Ex")+2,p=L.suggest(line,c,[],pos),values=p.values;
   for(const action of ["Exibir,Habilitar,Recarregar","Exibir,Habilitar,Requerido,Recarregar","Exibir,Habilitar,Não requerido,Recarregar"]){
@@ -28,23 +20,36 @@ test("editable presets and requirement are offered only where compatible",()=>{
   a.ok(graphic.includes("Exibir,Habilitar"));
   a.ok(graphic.every(v=>!/Requerido|Recarregar/i.test(v)));
 });
-test("no heuristic of necessity; no partial snippets",()=>{const f=fixture();f.itemList.f.fgrequired="2";a.throws(()=>S.generate(S.normalize(f,"r"),"show"),/fdFilho/);});
-test("unknown revision and duplicate IDs fail closed",()=>{const f=fixture();a.throws(()=>S.normalize(f,"wrong"),/Revisão/);f.itemList.h.idstruct="fdPai";a.throws(()=>S.normalize(f,"r"),/único/);});
-test("no guessed parent with missing geometry",()=>{const f=fixture();delete f.itemList.f.vlposx;a.throws(()=>S.generate(S.normalize(f,"r"),"show"),/fdFilho/);});
-test("list fallback only with confirmed reference + display column",()=>{const f=fixture();f.itemList.f.fgtype="1";f.itemList.f.oidreference="ref";f.itemList.f.oidattmodeltoview="a";f.referenceList={x:{oid:"ref",idname:"lista"}};a.match(S.generate(S.normalize(f,"r"),"show"),/VALORLISTA\('tab';'lista';'executor'\)/);delete f.itemList.f.oidattmodeltoview;a.throws(()=>S.generate(S.normalize(f,"r"),"show"),/fdFilho/);});
-test("context and case",()=>{const c=S.normalize(fixture(),"r");a.ok(L.suggest("x = acaog",c).values.includes("ACAOGRUPO"));a.deepEqual(L.suggest("x = ACAOGRUPO('fd",c).values,["fdPai","fdFilho"]);a.ok(L.suggest("x = ACAOGRUPO('fdPai';'Ex",c).values.includes("Exibir"));a.deepEqual(L.suggest("// ACAO",c).values,[]);a.deepEqual(L.suggest("",c).values,[]);});
-function pair(text="original"){let current=text,original=text,count=0,locks=[];const n={read:()=>original,write:v=>{original=v},save:async()=>{count++;return {ok:true}},return:async()=>({ok:true}),dialog:async()=>{original+="!";return {ok:true}},validate:async()=>({ok:true})};const e={read:()=>current,write:v=>{current=v},lock:v=>locks.push(v)};return {n,e,b:new Bridge(n,e),change:v=>{current=v},external:v=>{original=v},count:()=>count,locks};}
+test("context and case",()=>{const c=normalize(fixture());a.ok(L.suggest("x = acaog",c).values.includes("ACAOGRUPO"));a.deepEqual(L.suggest("x = ACAOGRUPO('fd",c).values,["fdPai","fdFilho"]);a.ok(L.suggest("x = ACAOGRUPO('fdPai';'Ex",c).values.includes("Exibir"));a.deepEqual(L.suggest("// ACAO",c).values,[]);a.deepEqual(L.suggest("",c).values,[]);});
+function pair(text="original"){let current=text,original=text,count=0,locks=[];const n={read:()=>original,write:v=>{original=v},save:async()=>{count++;return {ok:true}},dialog:async()=>{original+="!";return {ok:true}},validate:async()=>({ok:true})};const e={read:()=>current,write:v=>{current=v},lock:v=>locks.push(v)};return {n,e,b:new Bridge(n,e),change:v=>{current=v},external:v=>{original=v},count:()=>count,locks};}
 test("roundtrip data, unicode, quotes, multiline",async()=>{const p=pair();for(let i=0;i<200;i++){const code="x = ACAOGRUPO('fd"+i+"';'Exibir';'')\n// ação ç 😄 "+i; p.change(code);a.equal((await p.b.run("save")).ok,true);a.equal(p.n.read(),code);a.equal(p.e.read(),code);}a.equal(p.count(),200);});
 test("duplicate while pending",async()=>{const p=pair();let resolve;p.n.save=()=>new Promise(r=>resolve=r);p.change("draft");const first=p.b.run("save");const second=await p.b.run("save");a.equal(second.ok,false);await Promise.resolve();resolve({ok:true});a.equal((await first).ok,true);a.deepEqual(p.locks,[true,false]);});
 test("failed save preserves and permits explicit retry",async()=>{const p=pair();p.n.save=async()=>({ok:false,error:"falha"});p.change("draft");a.equal((await p.b.run("save")).ok,false);a.equal(p.e.read(),"draft");p.n.save=async()=>({ok:true});a.equal((await p.b.run("save")).ok,true);});
 test("truncated write suppresses save",async()=>{const p=pair();p.n.write=v=>p.external(v.slice(0,-1));p.change("draft");a.equal((await p.b.run("save")).ok,false);a.equal(p.count(),0);a.equal(p.e.read(),"draft");});
 test("external edit never overwritten",async()=>{const p=pair();p.external("changed");p.change("draft");a.equal((await p.b.run("save")).ok,false);a.equal(p.n.read(),"changed");a.equal(p.e.read(),"draft");});
+test("typing is pushed and native changes are pulled; conflict keeps the native version",()=>{
+  const p=pair();p.change("draft");p.b.push();a.equal(p.n.read(),"draft");a.equal(p.b.pull(),"");
+  p.external("nativo");a.equal(p.b.pull(),"pulled");a.equal(p.e.read(),"nativo");
+  p.change("meu");p.external("dele");a.throws(()=>p.b.push(),/preservado/);
+  a.equal(p.b.pull(),"conflict");a.equal(p.e.read(),"dele");a.equal(p.n.read(),"dele");
+});
+test("unconfirmed representation never reaches the native command",async()=>{
+  const p=pair();p.n.confirm=async()=>false;p.change("draft");
+  const r=await p.b.run("save");a.equal(r.unconfirmed,true);a.equal(p.count(),0);a.equal(p.n.read(),"draft");
+  a.equal((await p.b.run("return")).ok,false);
+});
+test("calls finds repeated and nested functions, not strings, comments or keywords",()=>{
+  const code="// DIA(1)\nSE (HOJE() > 'DIA(2)')\nd = DIA(HOJE())\nFIM\nx = ACAOGRUPO ('a';'DIA()';'')\nx = MINHAFUNCAO(1)";
+  const found=L.calls(code);
+  a.deepEqual(found.map(c=>c.name),["HOJE","DIA","HOJE","ACAOGRUPO","MINHAFUNCAO"]);
+  for(const c of found)a.equal(code.slice(c.from,c.to),c.name);
+});
 test("dialog success, cancel, failure",async()=>{const p=pair();p.change("draft");a.equal((await p.b.run("dialog")).ok,true);a.equal(p.e.read(),"draft!");p.n.dialog=async()=>({ok:true,cancelled:true});a.equal((await p.b.run("dialog")).ok,true);a.equal(p.e.read(),"draft!");p.n.dialog=async()=>{throw Error("closed")};a.equal((await p.b.run("dialog")).ok,false);a.equal(p.e.read(),"draft!");});
 test("unknown commands do not modify state",async()=>{const p=pair();delete p.n.save;p.change("draft");a.equal((await p.b.run("save")).ok,false);a.equal(p.n.read(),"original");});
 test("cancelled dialog with changed native value never overwrites IDE",async()=>{const p=pair();p.change("draft");p.n.dialog=async()=>{p.external("unexpected");return {ok:true,cancelled:true}};a.equal((await p.b.run("dialog")).ok,false);a.equal(p.e.read(),"draft");});
 test("failed dialog with partial mutation never overwrites IDE",async()=>{const p=pair();p.change("draft");p.n.dialog=async()=>{p.external("unexpected");return {ok:false,error:"timeout"}};a.equal((await p.b.run("dialog")).ok,false);a.equal(p.e.read(),"draft");});
 test("verified signatures insert delimiters, zero arguments and known table",()=>{
-  const c=S.normalize(fixture(),"r");
+  const c=normalize(fixture());
   a.equal(L.template("ACAO",c).text,"ACAO("+Array(9).fill("''").join(";")+")");
   a.equal(L.template("ACAOGRUPO",c).text,"ACAOGRUPO('';'';'')");
   a.equal(L.template("ACAOITEMGRAFICO",c).text,"ACAOITEMGRAFICO('';'';'')");
@@ -55,7 +60,7 @@ test("verified signatures insert delimiters, zero arguments and known table",()=
   a.equal(L.template("DATAIGUAL",c).text,"DATAIGUAL(;)");
 });
 test("function acceptance, single slot advance and no duplication",()=>{
-  const c=S.normalize(fixture(),"r"),line="x = ACAOG";
+  const c=normalize(fixture()),line="x = ACAOG";
   const p=L.suggest(line,c),t=L.accept(line,p,"ACAOGRUPO",c);
   const next=line.slice(0,t.from)+t.insert+line.slice(t.to);
   a.equal(next,"x = ACAOGRUPO('';'';'')");
@@ -70,7 +75,7 @@ test("function acceptance, single slot advance and no duplication",()=>{
   a.equal(t3.insert,"ACAOGRUPO");
 });
 test("operations add commas and filter duplicates and incompatible actions",()=>{
-  const c=S.normalize(fixture(),"r");
+  const c=normalize(fixture());
   const line="x = ACAOGRUPO('fdPai';'Exibir,Habilitar';'')";
   const pos=line.indexOf("';''",line.indexOf("Habilitar"));
   const p=L.suggest(line,c,[],pos);
@@ -82,14 +87,14 @@ test("operations add commas and filter duplicates and incompatible actions",()=>
   a.equal(line.slice(0,plan.from)+plan.insert+line.slice(plan.to),"x = ACAOGRUPO('fdPai';'Exibir,Habilitar,Recarregar';'')");
 });
 test("literal/comments/unknown calls and mismatched tables do not suggest destructive substitutions",()=>{
-  const c=S.normalize(fixture(),"r");
+  const c=normalize(fixture());
   for(const s of ["// x = ACAOG","x = 'ACAOG","x = ALERT('ACAOG","UNKNOWN(ACAOG","x = VALORCAMPO('other';'exec"])
     a.deepEqual(L.suggest(s,c).values,[],s);
   const existing="x = ACAOGRUPO('fdPai';'';'')";
   a.deepEqual(L.suggest(existing,c,[],6).values,[]);
 });
 test("scanner respects semicolons and parens inside quoted strings and two calls",()=>{
-  const c=S.normalize(fixture(),"r");
+  const c=normalize(fixture());
   const s="x = ACAOITEMGRAFICO('fdPai';'';'texto;(a)') E ACAOGRUPO('fd";
   const p=L.suggest(s,c);a.equal(p.ctx.call.name,"ACAOGRUPO");a.deepEqual(p.values,["fdPai","fdFilho"]);
   const s2="x = ACAOGRUPO('fdPai';'Exibir';'') E ACAOGRUPO('';'';'')";
@@ -202,13 +207,13 @@ test("search, navigation, controls, tooltips and highlights use selected theme",
 });
 
 test("autocomplete inside SE conditions, never within unknown functions or strings",()=>{
-  const c=S.normalize(fixture(),"r");
+  const c=normalize(fixture());
   a.ok(L.suggest("SE(ATIV)",c,[],7).values.includes("ATIVIDADE"));
   a.deepEqual(L.suggest("SE('ATIV",c).values,[]);
   a.deepEqual(L.suggest("SE(UNKNOWN(ATIV",c).values,[]);
 });
 test("batch snippets retain outer indentation and blank separators",()=>{
-  const c=S.normalize(fixture(),"r");
+  const c=normalize(fixture());
   const show=S.generate(c,"show"),nested=IDE.indentGenerated(show,"    ");
   a.equal(nested.split("\n").filter(Boolean).length,show.split("\n").filter(Boolean).length);
   a.match(nested,/^    fdPai/);
@@ -258,17 +263,17 @@ function bpmFixture(){
 }
 test("BPM context selects exact form revision, excludes gateways/subprocesses and fails on ambiguity",()=>{
   const doc=bpmFixture();
-  a.deepEqual(S.normalizeProcess(doc,"r").activities,[{id:"CF01",name:"Confecção"},{id:"VL02",name:"Validação"}]);
-  a.throws(()=>S.normalizeProcess(doc,"other"),/revisão/);
-  doc.data.PROCESS.push(structuredClone(doc.data.PROCESS[0]));a.throws(()=>S.normalizeProcess(doc,"r"),/ambíguo/);
+  a.deepEqual(C.normalizeProcess(doc,"r").activities,[{id:"CF01",name:"Confecção"},{id:"VL02",name:"Validação"}]);
+  a.throws(()=>C.normalizeProcess(doc,"other"),/revisão/);
+  doc.data.PROCESS.push(structuredClone(doc.data.PROCESS[0]));a.throws(()=>C.normalizeProcess(doc,"r"),/ambíguo/);
 });
 test("gzip Java string PROCX parser verifies complete bytes and revision, no object deserialization",async()=>{
   const doc=bpmFixture(),{gzipSync}=require("node:zlib");
   const data=Buffer.from(JSON.stringify(doc).replace(/[^\x00-\x7f]/g,c=>"\\u"+c.charCodeAt(0).toString(16).padStart(4,"0")));
   const head=Buffer.from([0xac,0xed,0,5,0x74,data.length>>8,data.length&255]),raw=Buffer.concat([head,data]);
-  a.deepEqual(S.decodeProcx(raw),doc);
+  a.deepEqual(C.decodeProcx(raw),doc);
   const file=new Blob([gzipSync(raw)]);
-  a.deepEqual((await S.readProcessFile(file,"r")).activities,S.normalizeProcess(doc,"r").activities);
-  a.throws(()=>S.decodeProcx(raw.subarray(0,-1)),/truncado/);
-  await a.rejects(S.readProcessFile(file,"wrong"),/revisão/);
+  a.deepEqual((await C.readProcessFile(file,"r")).activities,C.normalizeProcess(doc,"r").activities);
+  a.throws(()=>C.decodeProcx(raw.subarray(0,-1)),/truncado/);
+  await a.rejects(C.readProcessFile(file,"wrong"),/revisão/);
 });

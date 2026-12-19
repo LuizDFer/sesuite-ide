@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "SESuite IDE (Alpha)",
-  "version": "0.5.5",
-  "description": "Editor experimental local de fórmulas, sem requisições adicionais.",
+  "version": "0.6.0",
+  "description": "Edição com CodeMirror sobre o editor clássico de fórmulas do SESuite.",
   "permissions": [
     "activeTab",
     "scripting",
@@ -13,7 +13,7 @@
     "service_worker": "activation.js"
   },
   "action": {
-    "default_title": "Abrir editor experimental"
+    "default_title": "Abrir a IDE ou atualizar os dados do formulário"
   },
   "options_page": "options.html",
   "commands": {

@@ -1,7 +1,7 @@
 (function(root){
   "use strict";
   if(root.SEIDE)return;
-  const CM=root.SECodeMirror, L=root.SELanguage, S=root.SESnippets;
+  const CM=root.SECodeMirror, L=root.SELanguage, S=root.SESnippets, C=root.SECatalog;
   const defaults={background:"#202124",foreground:"#dce0e6",keyword:"#c9a7ef",function:"#8ac9c1",string:"#c3d6a0",comment:"#838995",number:"#e6b69a",surface:"#292b30",selection:"#525663",gutter:"#777d88",accent:"#8ac9c1",fontSize:15,lines:true,autocomplete:true,snippets:true,arrowSuggestions:true,rightAccept:true,tabAccept:true,menu:true};
   function config(raw={}){
     const out={...defaults};
@@ -52,6 +52,14 @@
     const single=state.update({selection:range}).state;
     return CM.selectSelectionMatches({state:single,dispatch:tr=>v.dispatch({selection:tr.newSelection,userEvent:"select.search.matches"})});
   }
+  // Menor troca entre dois textos: preserva cursor, rolagem e desfazer.
+  function difference(a,b){
+    let from=0,end=0;
+    const max=Math.min(a.length,b.length);
+    while(from<max&&a[from]===b[from])from++;
+    while(end<max-from&&a[a.length-1-end]===b[b.length-1-end])end++;
+    return {from,to:a.length-end,insert:b.slice(from,b.length-end)};
+  }
   function editorTheme(opts){
     const border="1px solid "+opts.selection, focus="1px solid "+opts.accent;
     const panel={width:"fit-content",maxWidth:"100%",margin:"5px 8px 2px auto",padding:"6px 26px 6px 7px",border,borderRadius:"5px",backgroundColor:opts.surface,color:opts.foreground,font:"12px system-ui,sans-serif"};
@@ -92,7 +100,7 @@
     const opts=config(settings), start=native.read();
     const surface=fullWindow?root.SEBridge.editorSurface(source):document;
     const surfaceWindow=surface.defaultView;
-    let removeShell=()=>{};
+    let cover=null,removeShell=()=>{};
     try{
     const shell=surface.createElement("section");shell.className="seide";shell.setAttribute("aria-label","SESuite IDE");
     const shadow=shell.attachShadow({mode:"open"}), container=surface.createElement("main");container.className="workspace";
@@ -109,8 +117,10 @@
       .filter{display:flex;gap:5px}.filter input{flex:1}.results{max-height:340px;overflow-y:auto;margin-top:4px}
       .results button{display:flex;justify-content:space-between;text-align:left;width:100%;padding:6px 8px;border:0;background:transparent;cursor:pointer}
       .results button[aria-selected=true]{background:${opts.selection}}.results small{color:${opts.foreground};opacity:.65}
-      .error{flex:none;background:#542c31;padding:8px 12px;color:#ffced3;white-space:pre-wrap}.error[hidden]{display:none}
+      .error{flex:none;background:#542c31;padding:8px 12px;color:#ffced3;white-space:pre-wrap}.error[hidden]{display:none}.error.notice{background:${opts.surface};color:${opts.foreground}}
       .ghost{color:${opts.gutter};pointer-events:none;font-style:normal;user-select:none;white-space:pre;background:transparent;border:0}
+      .ghost-label{font-size:.8em;color:${opts.gutter};padding-left:12px;pointer-events:none;opacity:.75}
+      .fn-call{text-decoration:underline;text-decoration-color:${opts.function}66;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
       .parameter-hint{font-size:.8em;color:${opts.gutter};padding-left:12px;pointer-events:none}
       .cm-scroller .cm-line{padding-left:8px}
       .editor .se-fold,.editor .cm-foldPlaceholder{background:transparent!important;border:0!important;box-shadow:none!important;color:${opts.foreground};opacity:.65;border-radius:3px;display:inline;margin:0 .28em;padding:0 .1em;cursor:pointer;user-select:none}
@@ -131,11 +141,11 @@
     const select=surface.createElement("select");select.setAttribute("aria-label","Categoria");
     const results=surface.createElement("div");results.className="results";filter.append(input,select);palette.append(filter,results);
     container.append(header,error,host,palette);
-    if(fullWindow)removeShell=root.SEBridge.coverEditor(shell,surface);
+    if(fullWindow){cover=root.SEBridge.coverEditor(shell,surface);native.cover=cover;removeShell=cover.remove;}
     else{surface.body.append(shell);removeShell=()=>shell.remove();}
-    let view,bridge,closed=false,idx=0,cycled=false,choice=0,commands=[],symbolPrefix=null,symbols=[],saved=start;
+    let view,bridge,syncTimer=0,watchTimer=0,closed=false,idx=0,cycled=false,choice=0,commands=[],symbolPrefix=null,symbols=[],saved=start;
     const dismissed=new Set();
-    const showError=e=>{error.textContent=e||"";error.hidden=!e;};
+    const showError=(e,notice=false)=>{error.textContent=e||"";error.hidden=!e;error.classList.toggle("notice",notice);};
     const lockComp=new CM.Compartment();
     const stream=CM.StreamLanguage.define({languageData:{commentTokens:{line:"//"},indentOnInput:/^\s*(?:SENAO|FIM)$/i},token(s){
       if(s.eatSpace())return null;
@@ -163,16 +173,22 @@
       if(!value)return "";
       return value==="SE"&&a.block?a.block.text.slice(leading(a.block.text).length+a.prefix.length):L.ghost(a,value,catalog);
     }
+    // Descrição da opção (nome do campo ou intenção), como no SESuite Autocomplete. Não entra no código.
+    function describe(a,value){
+      const text=value&&L.description(a,value,catalog);
+      return text&&text!==a.hint&&text!=="Variável"?(a.kind==="intent"?text:" — "+text):"";
+    }
+    const offered=(a,value)=>preview(a,value)||describe(a,value);
     function selected(a){return a.values[idx%Math.max(1,a.values.length)];}
     class Ghost extends CM.WidgetType{
-      constructor(value){super();this.value=value;}
-      eq(other){return other.value===this.value;}
+      constructor(value,label=false){super();this.value=value;this.label=label;}
+      eq(other){return other.value===this.value&&other.label===this.label;}
       get lineBreaks(){return this.value.split("\n").length-1;}
-      toDOM(){const node=surface.createElement("span");node.className="ghost";node.textContent=this.value;node.setAttribute("aria-hidden","true");return node;}
+      toDOM(){const node=surface.createElement("span");node.className=this.label?"ghost-label":"ghost";node.textContent=this.value;node.setAttribute("aria-hidden","true");return node;}
     }
     function choose(d,manual=false){
       const a=current(view.state,{manual}),pos=view.state.selection.main.head;
-      if(!preview(a,selected(a)))return false;
+      if(!offered(a,selected(a)))return false;
       if(manual&&dismissed.has(pos)){dismissed.delete(pos);idx=0;cycled=true;view.dispatch({});return true;}
       if(a.values.length<2&&!manual)return false;
       idx=(idx+d+a.values.length)%a.values.length;cycled=true;view.dispatch({});return true;
@@ -190,7 +206,9 @@
     }
     function accept(tab=false){
       const a=current(view.state),val=selected(a),ghost=preview(a,val);
-      if(!ghost)return false;
+      if(!offered(a,val))return false;
+      // Uma intenção reescreve a ACAO inteira: Tab só aceita depois de escolhida com as setas.
+      if(tab&&a.kind==="intent"&&!cycled)return false;
       // Empty arguments and optional comma continuations can still be skipped with Tab.
       if(tab&&a.kind==="argument"&&!cycled&&(!a.prefix||ghost.startsWith(",")))return false;
       const line=view.state.doc.lineAt(view.state.selection.main.head);
@@ -219,7 +237,7 @@
     }
     function snippet(){
       if(!opts.snippets||bridge.busy||view.composing||view.state.selection.ranges.length!==1)return false;
-      const p=view.state.selection.main,line=view.state.doc.lineAt(p.head),cmd=line.text.trim().toLowerCase();
+      const p=view.state.selection.main,line=view.state.doc.lineAt(p.head),cmd=line.text.trim();
       if(!p.empty||p.head!==line.to)return false;
       const block=blockSnippet(line.text);
       if(block){
@@ -227,24 +245,90 @@
         view.dispatch({changes:{from:line.from,to:line.to,insert:block.text},selection:{anchor:line.from+block.cursor},scrollIntoView:true,userEvent:"input.complete",annotations:CM.isolateHistory.of("full")});
         return true;
       }
-      if(!S.commands.includes(cmd))return false;
-      try{const value=indentGenerated(S.generate(catalog,cmd),leading(line.text));view.dispatch({changes:{from:line.from,to:line.to,insert:value},selection:{anchor:line.from+value.length},userEvent:"input.complete",annotations:CM.isolateHistory.of("full")});showError("");}catch(e){showError(e.message);}return true;}
-    function wordFunction(){const p=view.state.selection.main,line=view.state.doc.lineAt(p.head),rel=p.head-line.from;const token=[...line.text.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?=\s*\()/g)].find(m=>rel>=m.index&&rel<=m.index+m[0].length);
-      return token&&L.definitions[token[0].toUpperCase()]?{name:token[0],from:line.from+token.index}:null;}
-    function openFunction(){const fn=wordFunction();if(!fn)return false;if(!native.dialog){showError("Diálogo nativo ainda não conectado. Use Arquivo > Voltar ao original.");return true;}run("dialog",fn);return true;}
+      if(!S.pattern.test(cmd))return false;
+      if(!catalog){showError("Os dados do formulário ainda não foram carregados. Tente novamente ou use Ctrl+K > Carregar contexto do formulário (SEFORM).");return true;}
+      try{
+        const result=S.plan(catalog,cmd);
+        if(result.missing?.length&&!surfaceWindow.confirm("Não foi possível identificar campos válidos nos fieldsets: "+result.missing.join(", ")+". Gerar somente os blocos confirmados?"))return true;
+        const value=indentGenerated(result.code??result,leading(line.text));view.dispatch({changes:{from:line.from,to:line.to,insert:value},selection:{anchor:line.from+value.length},userEvent:"input.complete",annotations:CM.isolateHistory.of("full")});showError("");}catch(e){showError(e.message);}return true;}
+    // Chamadas do documento inteiro, recalculadas só quando o texto muda.
+    let callDoc=null,callList=[];
+    function callsOf(state){if(state.doc!==callDoc){callDoc=state.doc;callList=L.calls(state.doc.toString());}return callList;}
+    function openFunction(call){
+      if(!call)return false;
+      if(!native.dialog){showError("Diálogo nativo não disponível nesta janela.");return true;}
+      run("dialog",{name:call.name,from:call.from});return true;
+    }
+    function selectedFunction(){
+      const {from,to}=view.state.selection.main;
+      return callsOf(view.state).find(c=>from>=c.from&&to<=c.to||from===c.from&&to>c.to);
+    }
+    // Pela posição na tela, sem depender de qual elemento o CodeMirror desenhou ali.
+    let pressedCall=null,saving=false;
+    function callAt(v,e){
+      const pos=v.posAtCoords({x:e.clientX,y:e.clientY}),call=pos!==null&&callsOf(v.state).find(c=>pos>=c.from&&pos<=c.to);
+      const start=call&&v.coordsAtPos(call.from,1),end=call&&v.coordsAtPos(call.to,-1);
+      return start&&end&&e.clientX>=start.left&&e.clientX<=end.right?call:null;
+    }
+    const FunctionLinks=CM.ViewPlugin.fromClass(class{
+      constructor(v){this.decorations=this.build(v);}
+      // Digitando, os sublinhados só acompanham o texto; a releitura do documento espera uma pausa.
+      update(u){
+        if(u.docChanged){
+          this.decorations=this.decorations.map(u.changes);
+          clearTimeout(this.timer);this.timer=setTimeout(()=>{this.timer=0;u.view.dispatch({});},120);
+        }else if(!this.timer)this.decorations=this.build(u.view);
+      }
+      destroy(){clearTimeout(this.timer);}
+      build(v){
+        const marks=[];
+        for(const c of callsOf(v.state))if(v.visibleRanges.some(r=>c.to>r.from&&c.from<r.to))marks.push(CM.Decoration.mark({class:"fn-call"}).range(c.from,c.to));
+        return CM.Decoration.set(marks);
+      }
+    },{decorations:v=>v.decorations});
     async function run(action,arg){
       if(bridge.busy)return;
       showError("");render();
+      saving=action==="save";
       const promise=bridge.run(action,arg);render();
-      const r=await promise; if(!r.ok){showError(r.error);render();view.focus();return;}
+      const r=await promise;saving=false;
+      if(closed)return;
+      if(!r.ok){
+        if(r.unconfirmed)return giveBack();
+        showError(r.error);render();view.focus();return;
+      }
+      // O texto já está no editor original; o resultado do salvamento é informado por ele.
       if(action==="save")saved=view.state.doc.toString();
-      if(action==="return"||r.closed){destroy();return;}
+      if(r.closed){destroy();return;}
+      if(action!=="dialog"&&r.message!==undefined)showError(r.message?"SESuite: "+r.message:"Comando enviado ao SESuite, que não exibiu mensagem.",true);
       render();view.focus();
     }
-    function destroy(){
-      if(closed)return;closed=true;window.removeEventListener("beforeunload",leaving);surfaceWindow.removeEventListener("beforeunload",leaving);window.removeEventListener("pagehide",destroy);view.destroy();removeShell();root.SEIDE.instance=null;
+    // Sem confirmação da representação não há como garantir diálogos e compilação:
+    // o código já está no textarea original, então a interface original reassume.
+    function giveBack(){
+      const diagnostic=native.diagnose?.();
+      destroy();
+      instance.onFailure?.(diagnostic);
+      surfaceWindow.alert("SESuite IDE: o SESuite não confirmou a atualização da fórmula. A IDE foi fechada e seu código está no editor original. Confira antes de salvar.");
     }
-    function leaving(e){if(!closed&&(bridge?.busy||view.state.doc.toString()!==saved)){e.preventDefault();e.returnValue="";}}
+    // Digitação -> SESuite depois de uma pausa; SESuite -> IDE quando o original muda sozinho.
+    function push(){
+      clearTimeout(syncTimer);syncTimer=0;
+      if(closed)return;
+      if(bridge.busy||view.composing){syncTimer=setTimeout(push,300);return;}
+      try{if(!watch())bridge.push();}catch(e){showError(e.message);}
+    }
+    function watch(){
+      if(closed||bridge.busy||view.composing)return false;
+      let state="";
+      try{state=bridge.pull();}catch(e){showError(e.message);}
+      if(state==="conflict")showError("O editor original mudou enquanto você digitava. Foi mantida a versão do SESuite; Ctrl+Z recupera a sua.");
+      return !!state;
+    }
+    function destroy(){
+      if(closed)return;closed=true;clearTimeout(syncTimer);clearInterval(watchTimer);window.removeEventListener("beforeunload",leaving);surfaceWindow.removeEventListener("beforeunload",leaving);window.removeEventListener("pagehide",destroy);view.destroy();removeShell();root.SEIDE.instance=null;
+    }
+    function leaving(e){if(syncTimer)push();if(!closed&&!saving&&(bridge?.busy||view.state.doc.toString()!==saved)){e.preventDefault();e.returnValue="";}}
     function editorDirty(){return view.state.doc.toString()!==saved;}
     function formatDocument(v){
       if(v.state.readOnly||bridge.busy)return false;
@@ -291,9 +375,9 @@
       ...editKeys.map(([key,,,run])=>({key,run,preventDefault:true})),
       {key:"ArrowDown",run:()=>opts.arrowSuggestions&&choose(1)},{key:"ArrowUp",run:()=>opts.arrowSuggestions&&choose(-1)},{key:"ArrowRight",run:()=>opts.rightAccept&&accept()},
       {key:"Ctrl-Space",run:()=>choose(1,true)},{key:"Ctrl-Shift-Space",run:()=>choose(-1,true)},
-      {key:"Escape",run:()=>{if(!palette.hidden){hidePalette();return true;}if(CM.closeSearchPanel(view))return true;if(view.state.selection.ranges.length>1)return CM.simplifySelection(view);const a=current(view.state);if(!preview(a,selected(a))&&!a.hint)return false;dismissed.add(view.state.selection.main.head);idx=0;cycled=false;view.dispatch({});return true;}},
+      {key:"Escape",run:()=>{if(!palette.hidden){hidePalette();return true;}if(CM.closeSearchPanel(view))return true;if(view.state.selection.ranges.length>1)return CM.simplifySelection(view);const a=current(view.state);if(!offered(a,selected(a))&&!a.hint)return false;dismissed.add(view.state.selection.main.head);idx=0;cycled=false;view.dispatch({});return true;}},
       {key:"Tab",run:()=>snippet()||(opts.tabAccept&&accept(true))||jump(1)||blockBody()},{key:"Shift-Tab",run:()=>jump(-1)},
-      {key:"Enter",run:()=>{const sel=view.state.selection.main;if(view.state.selection.ranges.length===1&&!sel.empty){return openFunction();}return false;}}
+      {key:"Enter",run:()=>view.state.selection.ranges.length===1&&!view.state.selection.main.empty&&openFunction(selectedFunction())}
     ];
     const GhostSafe=CM.ViewPlugin.fromClass(class{
       constructor(v){this.decorations=this.build(v);}
@@ -304,7 +388,9 @@
       }
       build(v){
         const head=v.state.selection.main.head,a=current(v.state),ghost=preview(a,selected(a)),decs=[];
+        const note=describe(a,selected(a));
         if(ghost)decs.push(CM.Decoration.widget({widget:new Ghost(ghost),side:1}).range(head));
+        if(note)decs.push(CM.Decoration.widget({widget:new Ghost(note,true),side:2}).range(head));
         if(a.hint&&a.ctx?.call.close!==null){
           const end=v.state.doc.lineAt(head).from+a.ctx.call.close+1;
           decs.push(CM.Decoration.widget({widget:new ParameterHint(a.hint),side:1}).range(end));
@@ -329,14 +415,27 @@
       CM.EditorView.domEventHandlers({keydown:(e)=>{
         if((e.ctrlKey||e.metaKey)&&!e.altKey&&e.key.toLowerCase()==="s"){
           e.preventDefault();e.stopPropagation();
-          if(native.save)run("save",e.shiftKey);else showError("Salvamento nativo não homologado. Use Arquivo > Voltar ao original.");
+          if(native.save)run("save",e.shiftKey);else showError("Salvamento nativo não disponível nesta janela.");
           return true;
         }return false;
-      },click:(e,v)=>{if(!native.dialog||bridge?.busy||e.button!==0||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||v.state.selection.ranges.length>1||!v.state.selection.main.empty)return false;const click=v.posAtCoords({x:e.clientX,y:e.clientY});if(click==null)return false;const line=v.state.doc.lineAt(click);const f=[...line.text.matchAll(/[A-Za-z_][A-Za-z0-9_]*(?=\s*\()/g)].find(m=>click-line.from>=m.index&&click-line.from<m.index+m[0].length);if(f&&L.definitions[f[0].toUpperCase()]){run("dialog",{name:f[0],from:line.from+f.index});return true;}return false;}})
+      },
+      // mousedown + mouseup: ao posicionar o cursor a linha é redesenhada e o navegador não gera click.
+      mousedown:(e,v)=>{
+        const plain=e.button===0&&e.detail===1&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey;
+        pressedCall=plain&&native.dialog&&!bridge.busy?callAt(v,e):null;return false;
+      },mouseup:(e,v)=>{
+        const call=pressedCall;pressedCall=null;
+        return !!call&&v.state.selection.ranges.length===1&&v.state.selection.main.empty&&callAt(v,e)===call&&openFunction(call);
+      }})
     ];
+    if(native.dialog)extensions.push(FunctionLinks);
+    extensions.push(CM.EditorView.updateListener.of(u=>{
+      if(!u.docChanged)return;
+      clearTimeout(syncTimer);syncTimer=setTimeout(push,300);
+    }));
     if(opts.lines)extensions.push(CM.lineNumbers(),CM.highlightActiveLineGutter(),CM.foldGutter());
     view=new CM.EditorView({state:CM.EditorState.create({doc:start,extensions}),parent:host,root:shadow});
-    bridge=new root.SEBridge.Bridge(native,{read:()=>view.state.doc.toString(),write:text=>view.dispatch({changes:{from:0,to:view.state.doc.length,insert:text},userEvent:"input.native"}),lock:yes=>view.dispatch({effects:lockComp.reconfigure([CM.EditorState.readOnly.of(yes),CM.EditorView.editable.of(!yes)])})});
+    bridge=new root.SEBridge.Bridge(native,{read:()=>view.state.doc.toString(),write:text=>view.dispatch({changes:difference(view.state.doc.toString(),text),userEvent:"input.native",annotations:CM.isolateHistory.of("full")}),lock:yes=>view.dispatch({effects:lockComp.reconfigure([CM.EditorState.readOnly.of(yes),CM.EditorView.editable.of(!yes)])})});
     function restoreDialogFocus(e){
       if(!e.target.closest?.(".cm-goto-line"))return;
       if(e.type==="keydown"&&!["Enter","Escape"].includes(e.key))return;
@@ -344,12 +443,14 @@
       queueMicrotask(()=>{if(!closed&&!host.querySelector(".cm-goto-line"))view.focus();});
     }
     for(const event of ["keydown","submit","click"])host.addEventListener(event,restoreDialogFocus);
+    watchTimer=setInterval(watch,500);
+    host.addEventListener("focusout",()=>{if(syncTimer)push();});
     window.addEventListener("beforeunload",leaving);surfaceWindow.addEventListener("beforeunload",leaving);window.addEventListener("pagehide",destroy,{once:true});
     const processFile=surface.createElement("input");processFile.type="file";processFile.accept=".procx";processFile.hidden=true;container.append(processFile);
     async function importProcess(file){
       if(!file)return;
       try{
-        const bpm=await S.readProcessFile(file,formRevision);
+        const bpm=await C.readProcessFile(file,formRevision);
         if(closed)return;
         catalog={...(catalog||{}),revision:formRevision,...bpm};
         idx=0;cycled=false;dismissed.clear();showError("");view.dispatch({});view.focus();
@@ -357,12 +458,18 @@
     }
     processFile.onchange=()=>{const file=processFile.files[0];processFile.value="";importProcess(file);};
     const formFile=surface.createElement("input");formFile.type="file";formFile.accept=".seform";formFile.hidden=true;container.append(formFile);
+    // Mantém as atividades BPM carregadas à mão quando o novo catálogo não as traz.
+    function setCatalog(next){
+      if(closed||!next)return;
+      catalog={...next,activities:next.activities?.length?next.activities:catalog?.activities||[]};
+      view.dispatch({});
+    }
     async function importForm(file){
       if(!file)return;
       try{
-        const form=await S.readFormFile(file,formRevision);
+        const form=await C.readFormFile(file,formRevision);
         if(closed)return;
-        catalog={...(catalog||{}),...form};
+        setCatalog(form);
         idx=0;cycled=false;dismissed.clear();showError("");view.dispatch({});view.focus();
       }catch(e){if(!closed)showError(e.message||"Não foi possível ler o SEFORM.");}
     }
@@ -370,8 +477,7 @@
     function actions(){return [
       ["Salvar","Arquivo",()=>run("save",false),!native.save||bridge.busy,"Ctrl+S"],
       ["Salvar e sair","Arquivo",()=>run("save",true),!native.save||bridge.busy,"Ctrl+Shift+S"],
-      ["Verificar erros","Arquivo",()=>run("validate"),!native.validate||bridge.busy],
-      ["Voltar ao original","Arquivo",()=>run("return"),bridge.busy],
+      ["Verificar erros","Arquivo",()=>run("validate"),!native.validate||(native.has&&!native.has("validate"))||bridge.busy],
       ["Carregar contexto do formulário (SEFORM)","Arquivo",()=>formFile.click(),!formRevision||bridge.busy],
       ["Carregar contexto BPM (PROCX)","Arquivo",()=>processFile.click(),!formRevision||bridge.busy],
       ["Limpar contexto BPM","Arquivo",()=>{if(catalog){catalog={...catalog,activities:[],process:null};idx=0;cycled=false;view.dispatch({});}},!catalog?.activities?.length||bridge.busy],
@@ -391,8 +497,8 @@
     palette.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();hidePalette();}else if(["ArrowDown","ArrowUp"].includes(e.key)&&e.target===input){e.preventDefault();choice=(choice+(e.key==="ArrowDown"?1:-1)+commands.length)%Math.max(1,commands.length);render();results.children[choice]?.scrollIntoView({block:"nearest"});}else if(e.key==="Enter"&&e.target===input){e.preventDefault();const a=commands[choice];if(a&&!a[3]){hidePalette();a[2]();}}});
     for(const [label,category] of [["Arquivo","Arquivo"],["Editar","Editar"],["Navegar","Navegar"],["Funções",""]]){const b=surface.createElement("button");b.textContent=label;b.onclick=()=>openPalette(category);header.append(b);}
     view.focus();
-    const instance={view,bridge,run,destroy,openPalette,editorDirty,config:opts,importProcess,importForm};root.SEIDE.instance=instance;return instance;
-    }catch(e){removeShell();throw e;}
+    const instance={view,bridge,run,destroy,openPalette,editorDirty,config:opts,importProcess,importForm,setCatalog,onFailure:null};root.SEIDE.instance=instance;return instance;
+    }catch(e){clearInterval(watchTimer);removeShell();throw e;}
   }
   root.SEIDE={mount,config,defaults,editorTheme,blockSnippet,indentGenerated,formatIndent,indentAt,allOccurrences,instance:null};
 })(globalThis);

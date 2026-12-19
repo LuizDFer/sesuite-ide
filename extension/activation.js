@@ -1,9 +1,10 @@
-const files=["bridge.js","snippets.js","language.js","codemirror.js","editor.js"];
+importScripts("capture.js");
+const files=["catalog.js","snippets.js","language.js","bridge.js","codemirror.js","editor.js"];
 const busy=new Set();
 // Local detection only. Keep the selected element in the isolated world.
 function probe(scanChildren=false,automatic=false,address=""){
   if(automatic&&address){try{if(window.top.location.href!==address)return {};}catch{return {};}}
-  if(globalThis.SEIDE?.instance)return {mounted:true};
+  if(globalThis.SEIDE?.instance)return {mounted:true,rev:globalThis.__seideRev||""};
   delete globalThis.__seideSource;
   const candidates=[], queue=[window], seen=new Set();
   const valid=value=>/^[A-Za-z0-9_-]{1,128}$/.test(value||"");
@@ -54,6 +55,33 @@ async function badge(tabId,text,title,color="#526176"){
   await chrome.action.setTitle({tabId,title});
 }
 
+// Roda na janela da regra. Só assume a tela se o editor original estiver todo identificado.
+async function open(settings,rev){
+  const source=globalThis.__seideSource;
+  delete globalThis.__seideSource;
+  if(!source?.isConnected||source.disabled||source.readOnly||!source.getClientRects().length)throw new Error("Editor original mudou.");
+  if(document.body?.tagName!=="BODY")throw new Error("Janela em frameset sem área de edição acessível.");
+  const native=globalThis.SEBridge.nativeEditor(source),missing=await native.ready(),diagnostic=native.diagnose();
+  if(missing.length)return {missing,diagnostic};
+  const instance=globalThis.SEIDE.mount(source,{native,settings,formRevision:rev,fullWindow:true});
+  instance.onFailure=data=>chrome.runtime.sendMessage({type:"seide:failed",diagnostic:data}).catch(()=>{});
+  globalThis.__seideRev=rev;
+  return {ok:!!instance.view.dom.isConnected,diagnostic};
+}
+
+// Autocomplete e snippets usam o mesmo catálogo. A IDE abre sem esperar por ele.
+async function context(tabId,frameId,revision,manual=false){
+  const target={tabId,frameIds:[frameId]};
+  try{
+    const [{result:origin}]=await chrome.scripting.executeScript({target,func:()=>location.origin});
+    const {catalog}=await capture(tabId,frameId,origin,revision,manual);
+    await chrome.scripting.executeScript({target,func:(catalog,rev)=>{if(globalThis.__seideRev===rev)globalThis.SEIDE?.instance?.setCatalog(catalog);},args:[catalog,revision]});
+    await badge(tabId,"IDE","SESuite IDE: "+catalog.groups.length+" fieldsets, "+catalog.fields.length+" campos.","#367655");
+  }catch{
+    await badge(tabId,"PAR","SESuite IDE: editor aberto sem os dados do formulário. Clique para tentar de novo.","#a36525");
+  }
+}
+
 async function activate(tab,automatic=false,address=""){
   if(!tab.id||busy.has(tab.id))return;
   busy.add(tab.id);
@@ -69,12 +97,11 @@ async function activate(tab,automatic=false,address=""){
     }
     const mounted=frames.filter(f=>f.result?.mounted);
     if(automatic&&mounted.length)return;
-    if(mounted.length===1){
-      const [{result}]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[mounted[0].frameId]},func:async()=>{
-        await globalThis.SEIDE.instance.run("return");
-        return !globalThis.SEIDE.instance;
-      }});
-      await badge(tab.id,result?"":"ERRO",result?"SESuite IDE: editor original restaurado.":"SESuite IDE: retorno não confirmado; código mantido aberto.");
+    if(mounted.length){
+      // O ícone não fecha a IDE: só atualiza os metadados do formulário.
+      const {frameId,result}=mounted[0];
+      if(result.rev)await context(tab.id,frameId,result.rev,true);
+      else await badge(tab.id,"IDE","SESuite IDE: editor aberto.","#367655");
       return;
     }
     const known=frames.filter(f=>["named","unique"].includes(f.result?.kind));
@@ -97,92 +124,17 @@ async function activate(tab,automatic=false,address=""){
       if(!confirmed){await badge(tab.id,"OFF","SESuite IDE: abertura cancelada.");return;}
     }
     const {settings}=await chrome.storage.local.get("settings");
-    // Only already loaded designer items. Never request data from the server.
-    let loaded=null;
-    if(chosen.rev)try{
-    [{result:loaded}]=await chrome.scripting.executeScript({target,world:"MAIN",func:rev=>{
-      const queue=[window,window.top,window.opener],seen=new Set(),matches=[],processes=[],forms=[];
-      const own=(o,k)=>Object.getOwnPropertyDescriptor(o,k)?.value;
-      const keys=["oid","idstruct","nmlabel","fgtype","fgrequired","fghidden","vlposx","vlposy","vlwidth","vlheight","oidattributemodel","oidreference","oidattmodeltoview"];
-      while(queue.length&&seen.size<60){
-        const f=queue.shift();if(!f||seen.has(f))continue;seen.add(f);
-        try{
-          if(f.location.origin!==location.origin)continue;
-          let current=f,found="";
-          for(let j=0;j<10;j++){
-            found=new URL(current.location.href).searchParams.get("oidrevisionform")||current.document.querySelector('input[name="oidrevisionform"]')?.value||"";
-            if(found||current===current.parent)break;current=current.parent;
-          }
-          if(found===rev&&Array.isArray(f.cafeItems)&&f.cafeItems.length<=10000){
-            const items=f.cafeItems.filter(x=>x?.cafeClass==="cafeItem").map(x=>Object.fromEntries(keys.map(k=>[k,["string","number"].includes(typeof x[k])?String(x[k]).slice(0,256):""])));
-            if(items.length)matches.push(items);
-          }
-          // Only known export-schema structures already present in the same-origin modeler.
-          // No arbitrary global search; require the exact form revision association.
-          const data=own(f,"data"),pack=own(data||{},"PROCESS");
-          // Only a loaded object matching the documented SEFORM schema and exact revision.
-          if(found===rev){
-            const form=own(data||{},"form")||own(f,"form");
-            const values=obj=>Object.values(obj||{});
-            const versions=values(form?.formData);
-            if(versions.length===1&&String(versions[0]?.oid)===rev&&form?.oidentity&&form?.entityList?.[form.oidentity]?.idname&&form?.itemList&&form?.AttListData){
-              const take=(o,ks)=>Object.fromEntries(ks.filter(k=>["string","number"].includes(typeof o?.[k])).map(k=>[k,String(o[k]).slice(0,256)]));
-              const project=(o,ks)=>Object.fromEntries(Object.entries(o||{}).map(([k,v])=>[k,take(v,ks)]));
-              if([form.itemList,form.AttListData,form.referenceList||{}].every(x=>Object.keys(x).length<=10000)){
-                forms.push({formData:{[rev]:{oid:rev}},oidentity:String(form.oidentity),entityList:{[form.oidentity]:take(form.entityList[form.oidentity],["idname"])},itemList:project(form.itemList,keys),AttListData:project(form.AttListData,["oidattrmodel","idname"]),referenceList:project(form.referenceList,["oid","idname"])});
-              }
-            }
-          }
-          const direct=own(f,"processData")?{processData:own(f,"processData"),itemList:own(f,"itemList"),activityList:own(f,"activityList"),formAssocList:own(f,"formAssocList")}:null;
-          const candidates=Array.isArray(pack)&&pack.length<=100?pack:direct?[direct]:[];
-          for(const p of candidates){
-            const meta=p?.processData?.pmactivity,items=Object.values(p?.itemList||{}),assocs=Object.values(p?.formAssocList||{});
-            if(!meta?.idactivity||!p.activityList||items.length>10000||assocs.length>10000||
-              !assocs.some(list=>Array.isArray(list)&&list.some(a=>String(a?.oidrevisionform)===rev)))continue;
-            const pick=(o,ks)=>Object.fromEntries(ks.filter(k=>["string","number"].includes(typeof o?.[k])).map(k=>[k,String(o[k]).slice(0,256)]));
-            const act=Object.create(null),nodes={};
-            for(const [i,node] of items.entries()){
-              if(String(node?.fgtype)!=="1")continue;
-              const rec=p.activityList[String(node.cdactivity)];
-              if(!rec)continue;
-              nodes[i]=pick(node,["fgtype","activitytype","cdactivity","idactivity","nmactivity"]);
-              act[String(node.cdactivity)]=pick(rec,["idactivity","nmactivity"]);
-            }
-            processes.push({processData:{pmactivity:pick(meta,["idactivity","nmactivity"])},itemList:nodes,activityList:act,formAssocList:{confirmed:[{oidrevisionform:rev}]}});
-          }
-          queue.push(f.parent,f.opener);for(let j=0;j<Math.min(f.frames.length,30);j++)queue.push(f.frames[j]);
-        }catch{}
-      }
-      return {designer:matches.length===1?matches[0]:null,form:forms.length===1?forms[0]:null,processes:processes.length===1?processes:[]};
-    },args:[chosen.rev]});
-    }catch{} // An unavailable catalogue must not prevent text editing.
+    await chrome.scripting.executeScript({target,files:["page.js"],world:"MAIN"});
     await chrome.scripting.executeScript({target,files});
-    const [mountedResult]=await chrome.scripting.executeScript({target,func:(settings,loaded,rev)=>{
-      const designer=loaded?.designer;
-      const source=globalThis.__seideSource;
-      delete globalThis.__seideSource;
-      if(!source?.isConnected||source.disabled||source.readOnly||!source.getClientRects().length)throw new Error("Editor original mudou.");
-      if(document.body?.tagName!=="BODY")throw new Error("Janela em frameset sem área de edição acessível.");
-      let catalog=null;
-      if(designer){
-        try{
-          if(new Set(designer.map(x=>x.oid)).size!==designer.length||designer.some(x=>!x.oid))throw Error("Itens ambíguos.");
-          catalog=globalThis.SESnippets.normalize({formData:{[rev]:{oid:rev}},itemList:Object.fromEntries(designer.map(x=>[x.oid,x]))},rev);
-        }catch{}
-      }
-      if(loaded?.form){try{catalog=globalThis.SESnippets.normalize(loaded.form,rev);}catch{}}
-      if(loaded?.processes?.length){try{catalog={...(catalog||{}),revision:rev,...globalThis.SESnippets.normalizeProcess({data:{PROCESS:loaded.processes}},rev)};}catch{}}
-      const existing=new Set(document.querySelectorAll(".seide"));
-      try{
-        const instance=globalThis.SEIDE.mount(source,{settings,catalog,formRevision:rev,fullWindow:true});
-        return !!instance?.view?.dom?.isConnected;
-      }catch(e){
-        for(const shell of document.querySelectorAll(".seide"))if(!existing.has(shell))shell.remove();
-        throw e;
-      }
-    },args:[settings||{},loaded||null,chosen.rev||""]});
-    if(!mountedResult?.result)throw new Error("A abertura não foi confirmada.");
-    await badge(tab.id,"IDE","SESuite IDE: editor aberto. Clique novamente para retornar.","#367655");
+    const [{result:opened}={}]=await chrome.scripting.executeScript({target,func:open,args:[settings||{},chosen.rev||""]});
+    if(opened?.diagnostic)await chrome.storage.session.set({diagnostic:opened.diagnostic});
+    if(opened?.missing?.length){
+      await badge(tab.id,"ORIG","SESuite IDE: editor original mantido. Não identificado: "+opened.missing.join(", ")+". Veja o diagnóstico nas opções da extensão.","#a36525");
+      return;
+    }
+    if(!opened?.ok)throw new Error("A abertura não foi confirmada.");
+    await badge(tab.id,"IDE","SESuite IDE: editor aberto. Clique para atualizar os dados do formulário.","#367655");
+    if(chosen.rev)await context(tab.id,target.frameIds[0],chosen.rev);
   }catch(e){
     // No page URLs or document content in the diagnostic.
     await badge(tab.id,"ERRO","SESuite IDE: falha na abertura. Verifique a permissão para esta janela e tente novamente.","#a33b48");
@@ -200,10 +152,18 @@ function autoWindow(address,origin){
   }catch{return false;}
 }
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
-  if(message?.type!=="seide:auto"||sender.frameId!==0||!sender.tab?.id||sender.id!==chrome.runtime.id)return;
+  if(sender.id!==chrome.runtime.id||!sender.tab?.id)return;
+  if(message?.type==="seide:failed"){
+    chrome.storage.session.set({diagnostic:message.diagnostic||null});
+    badge(sender.tab.id,"ORIG","SESuite IDE: representação não confirmada; editor original mantido. Veja o diagnóstico nas opções.","#a36525");
+    return;
+  }
+  if(message?.type!=="seide:auto")return;
   (async()=>{
     const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
-    if(autoOrigin&&autoWindow(sender.url,autoOrigin))await activate(sender.tab,true,sender.url);
+    if(autoOrigin&&autoWindow(sender.url,autoOrigin))await activate(sender.tab,true,sender.tab.url||sender.url);
   })().then(()=>respond({ok:true}),()=>respond({ok:false}));
   return true;
 });
+// Acesso revogado: nenhum metadado do domínio permanece na sessão.
+chrome.permissions.onRemoved.addListener(()=>{originBudget.clear();return chrome.storage.session.clear();});

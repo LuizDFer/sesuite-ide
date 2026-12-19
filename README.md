@@ -1,10 +1,39 @@
-# SESuite IDE — 0.5.5 alpha
+# SESuite IDE — 0.6.0 alpha (experimental)
 
-Terceiro incremento experimental: atalhos e edição no padrão VS Code para Windows. **O laboratório é local, mas a extensão não está homologada no SESuite real. Não substituir a Smart Tools 0.3 em produção.**
+O editor original do SESuite é o motor; o CodeMirror é a interface; a extensão conecta os dois. **Testada só em laboratório fictício. Ainda não homologada no SESuite real.** Roteiro: [HOMOLOGACAO.md](HOMOLOGACAO.md).
+
+## Ponte nativa (0.6.0)
+
+- **Sincronização:** o que se digita vai para o textarea original depois de uma pausa curta; o que o SESuite muda aparece na IDE (Ctrl+Z recupera a versão anterior). Se os dois lados mudarem ao mesmo tempo, vale a versão do SESuite.
+- **Confirmação:** antes de abrir diálogo, salvar ou verificar erros, a ponte espera a área de apresentação original mostrar exatamente a fórmula atual. Se isso não acontecer, nenhum comando é acionado: a IDE fecha e o código fica no editor original.
+- **Funções:** nomes de função ficam sublinhados. Clique, ou seleção + Enter, aciona o elemento original daquela ocorrência e abre o popup do próprio SESuite. A ocorrência é localizada pela posição no texto, então repetidas, aninhadas e movidas não se confundem. Se o elemento não for inequívoco, a IDE avisa e não clica.
+- **Salvar, Salvar e sair, Verificar erros:** acionam os botões originais, encontrados pelo rótulo visível. Compilação, mensagens, contra-senha e gravação continuam sendo do SESuite.
+- **Abertura segura:** a IDE só cobre a tela se encontrar a apresentação da fórmula e o botão Salvar. Caso contrário o original fica intacto, o ícone mostra `ORIG` e as opções trazem um diagnóstico local (estrutura de elementos, sem o texto da regra nem valores de endereço).
+- **Sem retorno manual:** não há botão de voltar ao original. O ícone, com a IDE aberta, só atualiza os dados do formulário.
+- **Cobertura sem `showModal()`:** um diálogo modal deixa inerte o resto do documento, inclusive os popups internos do SESuite. A IDE usa `popover="manual"`, que fica por cima sem bloquear, e sai da frente enquanto um diálogo interno está aberto.
+
+### Metadados e extensões antigas
+
+Autocomplete (SESuite Autocomplete 0.2.0) e snippets `hide`, `show`, `disable`, `enable`, `require`, `load` (Smart Tools 0.5.0, regras sem alteração) usam um catálogo único, guardado só na sessão por origem e revisão.
+
+- Sem domínio autorizado: usa apenas o que já está carregado na janela.
+- Com domínio autorizado nas opções: pode fazer uma descoberta e uma exportação do formulário, no máximo uma vez por minuto por origem, com cache de 20 minutos. Digitar nunca gera requisição.
+- **Desative o Autocomplete e o Smart Tools avulsos** ao testar a IDE, para não duplicar capturas.
+
+### Fato, hipótese e o que falta confirmar
+
+| Item | Situação |
+| --- | --- |
+| Área de edição atualiza a área de apresentação; existem Save, Save and exit e Check for errors | Documentado pela SoftExpert |
+| Editor em `gn_editor`, com formulário próprio e gravação do código compilado | Visto no código público do sesuite-mcp |
+| `preEditor_tx` é o campo de texto | Confirmado antes na instalação do usuário |
+| A apresentação mostra a fórmula com o mesmo texto, sem contar espaços | **Hipótese.** Se for falsa, a IDE não abre (`ORIG`) |
+| Evento que atualiza a apresentação | **Desconhecido.** A ponte tenta teclas/input, change e blur, e confere o resultado na tela |
+| Popup em janela ou camada interna; rótulos exatos dos botões; contra-senha | **Homologar** |
 
 ## Abertura automática opcional (0.5.5)
 
-Nas opções da extensão, informe o endereço do SESuite e clique em **Autorizar e ativar**. O navegador pede acesso persistente apenas ao host escolhido; ele pode tecnicamente permitir acesso às páginas desse host, mas o script registrado roda somente nos caminhos do editor clássico, em janelas de regra com `classname=formeditor`. Reabra a regra. A IDE abre uma vez após o carregamento, se identificar um único editor com nome conhecido (`preEditor_tx`, `formula` ou `txformula`). Casos ambíguos ou outros layouts continuam no modo manual. Retornar ao original não reabre a IDE até uma nova navegação. Para desativar, use **Desativar e remover acesso** nas opções. Nenhuma permissão de site é concedida na instalação; nenhuma requisição ao servidor é adicionada. O modo automático precisa de homologação no SESuite real.
+Nas opções da extensão, informe o endereço do SESuite e clique em **Autorizar e ativar**. O navegador pede acesso persistente apenas ao host escolhido; ele pode tecnicamente permitir acesso às páginas desse host, mas o script registrado roda somente nos caminhos do editor clássico, em janelas de regra com `classname=formeditor`. Reabra a regra. A IDE abre uma vez após o carregamento, se identificar um único editor com nome conhecido (`preEditor_tx`, `formula` ou `txformula`). Casos ambíguos ou outros layouts continuam no modo manual. Depois de salvar, a página do SESuite recarrega e a IDE abre de novo. Para desativar, use **Desativar e remover acesso** nas opções. Nenhuma permissão de site é concedida na instalação; o acesso também permite a captura de metadados descrita acima. O modo automático precisa de homologação no SESuite real.
 
 ## Ações editáveis (0.5.4)
 
@@ -16,11 +45,9 @@ Nas opções da extensão, informe o endereço do SESuite e clique em **Autoriza
 
 ## Janela da regra e contexto do formulário (0.5.3)
 
-A extensão tenta ocupar a janela de regras inteira, incluindo a ribbon situada em um frame irmão, sem retirar nem modificar os comandos originais. Ao voltar ao original, o overlay é removido. O limite é o ancestral de mesma origem com caminho `generic/gn_editor`; a aplicação principal não é coberta por heurística.
+A extensão tenta ocupar a janela de regras inteira, incluindo a ribbon situada em um frame irmão, sem retirar nem modificar os comandos originais. O limite é o ancestral de mesma origem com caminho `generic/gn_editor`; a aplicação principal não é coberta por heurística.
 
-`show` exige uma tabela, campos obrigatórios, vínculos de coluna e geometria confirmados. Além do designer parcial, a extensão aceita uma estrutura SEFORM completa já carregada e associada exatamente à revisão. Se não existir, use **Ctrl+K → Carregar contexto do formulário (SEFORM)** com um arquivo local autorizado. A leitura é local, não envia dados nem realiza exportações ou outras requisições. Sem metadados suficientes ou revisão confirmada, a geração continua bloqueada.
-
-Os diálogos de funções nativos ainda não foram conectados (selecione uma função e Enter para consultar o aviso, ou volte ao editor original). Não simulamos o acionamento de um método desconhecido. A edição com diálogos simulados no laboratório não demonstra integração nativa.
+`show` exige tabela, campos, vínculos de coluna e geometria confirmados. Além do designer parcial, a extensão aceita uma estrutura SEFORM completa já carregada e associada exatamente à revisão. Se não existir, use **Ctrl+K → Carregar contexto do formulário (SEFORM)** com um arquivo local autorizado. A leitura é local, não envia dados nem realiza exportações ou outras requisições. Sem metadados suficientes ou revisão confirmada, a geração continua bloqueada.
 
 ## Identificador do editor clássico (0.5.2)
 
@@ -28,7 +55,7 @@ A detecção reconhece agora `preEditor_tx` como nome ou ID exato do textarea or
 
 ## Correção de ativação (0.5.1)
 
-Na janela da regra, clique dentro do texto original e clique no ícone da IDE (ou use Ctrl+Shift+Y; confira o atalho em edge://extensions/shortcuts ou chrome://extensions/shortcuts). A detecção não exige mais o nome fixo do textarea nem a versão 1.0 do caminho do editor. Em uma janela não reconhecida, a seleção manual do textarea exige confirmação explícita e não importa metadados. A ausência de revisão ou catálogo não impede editar o texto. O indicador do ícone informa IDE (aberto), FOCO (clique no campo), AMB (ambíguo), OFF (cancelado) ou ERRO (falha); passe o mouse para a instrução. Não foram adicionadas permissões ou requisições. A integração real ainda depende do teste autorizado no SESuite, e salvar/validar continua no editor original.
+Na janela da regra, clique dentro do texto original e clique no ícone da IDE (ou use Ctrl+Shift+Y; confira o atalho em edge://extensions/shortcuts ou chrome://extensions/shortcuts). A detecção não exige mais o nome fixo do textarea nem a versão 1.0 do caminho do editor. Em uma janela não reconhecida, a seleção manual do textarea exige confirmação explícita e não importa metadados. A ausência de revisão ou catálogo não impede editar o texto. O indicador do ícone informa IDE (aberto), PAR (aberto sem dados do formulário), ORIG (original mantido), FOCO (clique no campo), AMB (ambíguo), OFF (cancelado) ou ERRO (falha); passe o mouse para a instrução. Não foram adicionadas permissões ou requisições.
 
 ## Experimentar em casa
 Extraia o ZIP e abra `tests/lab.html` em Chrome/Edge. Este é um cenário fictício, sem conexão à empresa. Teste `hide`, `show`, `disable`, `enable`, `require` + Tab, Ctrl+K, Ctrl+S, Ctrl+Shift+S, navegação e autocomplete inline (setas cima/baixo, direita para completar). Clique em uma função ou selecione o nome e Enter para o diálogo simulado. Os salvamentos ficam somente na memória da página.
@@ -79,7 +106,7 @@ Tema clássico: importe `themes/dracula.json` nas configurações da extensão, 
 | Ctrl+G | Ir para linha |
 | Ctrl+Shift+[ / Ctrl+Shift+] | Recolher / expandir bloco SE |
 | Ctrl+Shift+P ou Ctrl+K | Paleta de comandos |
-| Ctrl+S / Ctrl+Shift+S | Salvar / salvar e sair (apenas no laboratório até homologação) |
+| Ctrl+S / Ctrl+Shift+S | Salvar / salvar e sair, pelos botões originais |
 
 Os comandos também podem ser encontrados na paleta; o navegador pode reservar atalhos como Ctrl+L e Ctrl+H. Mantidos Ctrl+K e Ctrl+Shift+S conforme o fluxo do SESuite, diferentes dos padrões do VS Code. Tab navega nos argumentos e expande snippets antes de indentar. A formatação altera somente espaços iniciais, usa quatro espaços, trata SE/SENAO/FIM e conserva o conteúdo de strings multilinha. Não valida a pseudolinguagem no compilador real. A busca usa o componente nativo do CodeMirror reposicionado e traduzido; não foi redesenhada integralmente. Referência: https://code.visualstudio.com/docs/reference/default-keybindings.
 
@@ -92,23 +119,22 @@ A validação da versão atual está em Actions. Testar manualmente no laborató
 - `language.js` concentra assinaturas, categorias, conjuntos de ações e templates. O catálogo parcial continua conservador. Sem suporte a assinatura multilinha nesta versão; a escrita manual permanece possível.
 - As assinaturas foram inferidas das referências públicas do MCP, e o laboratório verificou a edição e a integridade textual; as variações no SESuite instalado ainda exigem homologação.
 
-## Extensão (somente ambiente de homologação autorizado)
-Em Edge/Chrome, carregue a pasta `extension` como extensão sem pacote. Abra a regra clássica, clique no ícone uma vez (ou configure a abertura automática opcional acima). O modo experimental seleciona um textarea inequívoco em contexto reconhecido `formeditor`. Para um layout desconhecido, clique no textarea e confirme a seleção manual. Sem identificação ou confirmação, nada é substituído. Clique novamente ou use Arquivo → Voltar ao original para sincronizar o textarea e restaurar o editor; revise manualmente o conteúdo no original e use o salvamento original. Não se pressupõe que atualizar um textarea basta para compilar/salvar o estado interno, por isso salvar/validar/diálogos pelo IDE permanecem desativados em ambiente real até o adaptador ser homologado. Se a sincronização falhar, a IDE permanece aberta e o texto pode ser selecionado e copiado. Não há garantia de recuperação após encerramento forçado do navegador.
+## Instalação (somente homologação autorizada)
+Em `edge://extensions` ou `chrome://extensions`, ative o modo de desenvolvedor e carregue a pasta `extension` sem pacote. Abra a regra e clique no ícone, ou autorize o endereço nas opções para abrir sozinha. Para desistir, desative a extensão e reabra a regra.
 
-A instalação usa activeTab, scripting e storage (preferências); não solicita permissão obrigatória de host; abertura automática pede acesso opcional ao host específico escolhido. A captura experimental procura somente `cafeItems` já carregado na mesma origem e revisão. Ela pode obter fieldsets/ids gráficos, mas **não inventa tabela, coluna ou associação desconhecida**. Não executa fetch, exportação via servidor nem repetição; `show` recusa catálogo incompleto. Nenhum token, cookie, código ou formulário é enviado para fora/persistido pela extensão. As chamadas originais do SESuite podem continuar acontecendo quando o usuário usa a interface nativa. Não usar em produção sem permissão da TI e validação em uma regra descartável de homologação.
+Permissões: activeTab, scripting e storage. O acesso persistente é opcional e só para o endereço aprovado. Nenhum código, token ou formulário sai do navegador; as requisições descritas acima vão somente ao próprio SESuite. Não há recuperação de rascunho após fechamento forçado do navegador.
 
 ## Desenvolvimento
-- `extension/`: 10 arquivos de implementação/configuração + licenças de dependências. Somente esta pasta é carregada pelo navegador.
+- `extension/` é a única pasta carregada pelo navegador: `activation.js` (detecção e abertura), `bridge.js` (ponte), `page.js` (clique no mundo da página), `editor.js` (interface), `capture.js` e `catalog.js` (metadados), `language.js` (autocomplete), `snippets.js` e opções.
 - `src/codemirror.js`: entrada para gerar a biblioteca local; bundle pronto já incluído.
 - `tests/`: simulador e testes. Sem material corporativo.
-- `npm ci && npm run build && npm test`: reproduzir bundle/testes Node. Para teste browser, instalar Playwright Python com Chromium e rodar `python tests/test_browser.py`. Usar CHROMIUM_BIN para indicar navegador disponível. Sem dependências de execução remotas na extensão.
+- `npm ci && npm run build && npm test`: bundle e testes de lógica. Com Playwright para Python: `tests/test_native.py` (ponte, extensão real sobre editor fictício), `tests/test_extension.py` (ativação), `tests/test_browser.py` e `tests/test_visual.py`. No Windows os dois primeiros usam o Edge instalado; para os outros, indique o navegador em `CHROMIUM_BIN`.
 
 ## Decisões
 - CodeMirror 6 local, estilo discreto, ghost text, sem indicadores visuais de atalhos durante a edição; os comandos mostram atalhos na paleta.
-- Bridge com estado único ativo, comparação do conteúdo antes de operações nativas, bloqueio de concorrência e retorno explícito.
-- `hide`/`disable`: todos os fieldsets confirmados, ações concatenadas com E. `show`: blocos SE separados, sem SENAO, NULO nem x=0; obrigatório confirmado (fgrequired=1), preferência por campo sobre lista, associação por geometria estrita, lista apenas com relacionamento e coluna exibida conhecidos. Sem garantia de que a obrigatoriedade está vigente em todas as atividades; campo automático não inferido. Incompletude bloqueia todo o snippet.
-- Sem snippet `load`: regra ainda será refinada em conjunto.
-- Temas importáveis/exportáveis por JSON, numeração/inline/snippets configuráveis. Remapeamento de atalhos, catálogo completo de funções da ribbon, adaptação responsiva e integração nativa real ainda não implementados.
+- Bridge com estado único ativo, comparação do conteúdo antes de operações nativas, bloqueio de concorrência e confirmação pelo resultado na tela.
+- `hide`/`disable`: todos os fieldsets confirmados, ações concatenadas com E. `show`: blocos SE separados, sem SENAO, NULO nem x=0; obrigatório confirmado (fgrequired=1) ou, na falta, até cinco campos do fieldset unidos por OU, com preferência por campo sobre lista, associação por geometria estrita, lista apenas com relacionamento e coluna exibida conhecidos. Sem garantia de que a obrigatoriedade está vigente em todas as atividades; campo automático não inferido. Fieldsets sem campo confirmado são listados e só os demais são gerados, após confirmação.
+- Temas importáveis/exportáveis por JSON, numeração/inline/snippets configuráveis. Remapeamento de atalhos, catálogo completo de funções da ribbon e adaptação responsiva ainda não implementados.
 
 ## Referências técnicas
 - https://github.com/brayanspagnol/sesuite-mcp/blob/main/docs/REGRAS.md — assinaturas de funções, parâmetros de lista e sintaxe. O projeto documenta exigência de SENAO e RETORNO em seu ambiente; o padrão sem SENAO é a preferência e experiência do usuário e precisa de confirmação do compilador na instalação real. Snippets são fragmentos (não inserem RETORNO).

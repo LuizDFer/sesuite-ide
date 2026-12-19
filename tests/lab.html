@@ -8,7 +8,7 @@ FIM
 RETORNO VERDADEIRO</textarea>
 <div><button id="start">Abrir IDE</button><button id="nativeSave">Salvar nativo (simulado)</button></div>
 <dialog id="nativeDialog"><label>Editar ação<input id="dialogValue"></label><button id="confirm">Confirmar</button><button id="cancel">Cancelar</button></dialog>
-<script src="../extension/bridge.js"></script><script src="../extension/snippets.js"></script><script src="../extension/language.js"></script><script src="../extension/codemirror.js"></script><script src="../extension/editor.js"></script>
+<script src="../extension/bridge.js"></script><script src="../extension/catalog.js"></script><script src="../extension/snippets.js"></script><script src="../extension/language.js"></script><script src="../extension/codemirror.js"></script><script src="../extension/editor.js"></script>
 <script>
 const $=id=>document.getElementById(id);
 const textarea=$("formula"), dialog=$("nativeDialog");
@@ -21,7 +21,7 @@ b1:{idstruct:"btnOcultar",fgtype:"23"},b2:{idstruct:"btnExibirPreenchidos",fgtyp
 const process={data:{PROCESS:[{processData:{pmactivity:{idactivity:"LAB",nmactivity:"Processo fictício"}},formAssocList:{a:[{oidrevisionform:"rev"}]},itemList:{
   a:{fgtype:"1",cdactivity:"1",idactivity:"Confeccao",nmactivity:"Confecção"},b:{fgtype:"1",cdactivity:"2",idactivity:"Validacao",nmactivity:"Validação"},c:{fgtype:"1",cdactivity:"3",idactivity:"Aprovacao",nmactivity:"Aprovação"},gate:{fgtype:"9",cdactivity:"4",idactivity:"Decisao"}
 },activityList:{1:{idactivity:"Confeccao",nmactivity:"Confecção"},2:{idactivity:"Validacao",nmactivity:"Validação"},3:{idactivity:"Aprovacao",nmactivity:"Aprovação"}}}]}};
-const catalog={...SESnippets.normalize(form,"rev"),...SESnippets.normalizeProcess(process,"rev")};
+const catalog={...SECatalog.catalog(SECatalog.normalizeExport({form})),...SECatalog.normalizeProcess(process,"rev")};
 const lab={delay:30,fail:false,truncate:false,saveCount:0,stored:textarea.value,catalog,form,process};
 window.lab=lab;
 const native=SEBridge.nativeTextarea(textarea);

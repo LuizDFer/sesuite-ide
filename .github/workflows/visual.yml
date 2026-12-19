@@ -1,14 +1,14 @@
 name: Editor checks
 on:
   push:
-    branches: [main, visual-check, fix-activation-051, fix-editor-context-053]
+    branches: [main, visual-check, fix-activation-051, fix-editor-context-053, experimental/native-bridge-060]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   visual:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,10 +28,11 @@ jobs:
           else
             python -m playwright install --with-deps chromium
           fi
-      - name: Test unpacked extension activation
+      - name: Test unpacked extension and native bridge
         run: |
           python -m playwright install chromium
           python tests/test_extension.py
+          python tests/test_native.py
       - name: Visual regression checks
         run: python tests/test_visual.py
       - name: Browser editing checks

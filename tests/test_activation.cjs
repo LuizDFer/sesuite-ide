@@ -1,19 +1,20 @@
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
 const script=fs.readFileSync(require.resolve("../extension/activation.js"),"utf8");
-function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin=""}={}){
- let callback,message,calls=[],titles=[],badges=[];
- const chrome={runtime:{id:"test-extension",onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{},autoOrigin})}},scripting:{executeScript:async x=>{
+function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin="",opened}={}){
+ let callback,message,removed,calls=[],titles=[],badges=[],captures=[],session={};
+ const chrome={runtime:{id:"test-extension",onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{},autoOrigin})},session:{set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},permissions:{onRemoved:{addListener:f=>removed=f}},scripting:{executeScript:async x=>{
    calls.push(x);
    if(x.target.allFrames&&failAllFrames)throw Error("Cannot access an iframe");
    if(x.func?.name==="probe")return frames;
-   if(x.world==="MAIN"&&failCatalogue)throw Error("Catalogue unavailable");
+   if(x.func?.name==="open")return [{result:opened||{ok:true,diagnostic:{fonte:"textarea"}}}];
+   if(x.func?.toString()==="()=>location.origin")return [{result:"https://example.test"}];
    return [{result:x.func?.toString().includes("window.confirm")?confirm:true}];
  }}};
- const ctx=vm.createContext({chrome,Set,Error,String,console,URL});
+ const ctx=vm.createContext({chrome,Set,Error,String,console:{warn(){}},URL,importScripts(){},originBudget:new Map(),capture:async(...args)=>{captures.push(args);if(failCatalogue)throw Error("Catalogue unavailable");return {catalog:{groups:[],fields:[]}};}});
  vm.runInContext(script,ctx);
  return {click:()=>callback({id:10}),auto:(address,frameId=0,id="test-extension")=>new Promise(resolve=>{
    if(!message({type:"seide:auto"},{url:address,frameId,id,tab:{id:10}},resolve))resolve();
- }),calls,titles,badges,probe:vm.runInContext("probe.toString()",ctx)};
+ }),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),removed:()=>removed(),probe:vm.runInContext("probe.toString()",ctx)};
 }
 function fixture(url,inputs=[],parent=null){
  const doc={querySelector:()=>null,querySelectorAll:()=>inputs,activeElement:null};
@@ -83,7 +84,7 @@ test("unrelated inaccessible iframe is skipped in recursive fallback",()=>{
  top.frames.unshift({get document(){throw Error("cross-origin")}});
  assert.equal(detect(top,true).source,el);
 });
-test("automatic opening requires exact known address, stored origin, top frame and one named editor",async()=>{
+test("automatic opening requires exact known address, stored origin, stored frame origin and one named editor",async()=>{
  const good=[{frameId:4,result:{kind:"named",rev:"r"}}];
  const origin="https://example.test";
  for(const [address,frame,id,allowed] of [
@@ -91,7 +92,7 @@ test("automatic opening requires exact known address, stored origin, top frame a
    [url.replace("formeditor","other"),0,"test-extension",false],
    [origin+"/other",0,"test-extension",false],
    [url.replace("example.test","else.test"),0,"test-extension",false],
-   [url,1,"test-extension",false],[url,0,"untrusted",false]
+   [url,1,"test-extension",true],[url,0,"untrusted",false]
  ]){
   const p=setup(good,{autoOrigin:origin});await p.auto(address,frame,id);
   assert.equal(p.calls.some(x=>x.files),allowed);
@@ -116,15 +117,23 @@ test("unknown and ambiguous frames are not injected",async()=>{
  }
 });
 test("single known frame gets only packaged scripts",async()=>{
- const p=setup([{frameId:4,result:{kind:"named",rev:"r"}}]);await p.click();assert.equal(p.calls.length,4);
- assert.equal(p.calls[1].world,"MAIN");assert.equal(p.calls[2].target.frameIds[0],4);
+ const p=setup([{frameId:4,result:{kind:"named",rev:"r"}}]);await p.click();
+ assert.deepEqual([...p.calls[1].files],["page.js"]);assert.equal(p.calls[1].world,"MAIN");assert.equal(p.calls[2].target.frameIds[0],4);assert.equal(p.captures.length,1);
  assert.match(p.calls[2].files.join(","),/codemirror.js/);assert.equal(p.badges.at(-1),"IDE");
 });
-test("no revision or failed catalogue permits text-only activation",async()=>{
- for(const [rev,failCatalogue] of [["",false],["r",true]]){
+test("editor opens without revision or catalogue, and says when form data is missing",async()=>{
+ for(const [rev,failCatalogue,text] of [["",false,"IDE"],["r",true,"PAR"]]){
   const p=setup([{frameId:1,result:{kind:"unique",rev}}],{failCatalogue});await p.click();
-  assert.equal(p.badges.at(-1),"IDE"); assert.equal(p.calls.filter(x=>x.world==="MAIN").length,rev?1:0);
+  assert.equal(p.badges.at(-1),text);assert.equal(p.captures.length,rev?1:0);
  }
+});
+test("unidentified native parts keep the original editor and store only the local diagnostic",async()=>{
+ const p=setup([{frameId:1,result:{kind:"named",rev:"r"}}],{opened:{missing:["botão Salvar"],diagnostic:{fonte:"textarea"}}});await p.click();
+ assert.equal(p.badges.at(-1),"ORIG");assert.match(p.titles.at(-1),/botão Salvar/);assert.equal(p.captures.length,0);
+ assert.equal(p.session.diagnostic.fonte,"textarea");
+ p.removed();assert.deepEqual(p.session,{});
+ p.message({type:"seide:failed",diagnostic:{fonte:"x"}},{id:"untrusted",tab:{id:1}});assert.deepEqual(p.session,{});
+ p.message({type:"seide:failed",diagnostic:{fonte:"x"}},{id:"test-extension",tab:{id:1}});assert.equal(p.session.diagnostic.fonte,"x");
 });
 test("fallback on allFrames failure uses top frame and no extra permissions",async()=>{
  const p=setup([{frameId:0,result:{kind:"unique",rev:""}}],{failAllFrames:true});await p.click();assert.equal(p.calls[1].args[0],true);assert.equal(p.badges.at(-1),"IDE");
@@ -137,18 +146,9 @@ test("manual targeting can be declined; confirmed opens text-only",async()=>{
 });
 test("focused frame can disambiguate only after manual confirmation",async()=>{
  const p=setup([{frameId:1,result:{kind:"unique",rev:"r"}},{frameId:2,result:{kind:"unique",rev:"r",focused:true}}]);
- await p.click();assert.equal(p.calls[1].target.frameIds[0],2);assert.ok(p.calls[1].func.toString().includes("window.confirm"));assert.equal(p.calls.some(x=>x.world==="MAIN"),false);
+ await p.click();assert.equal(p.calls[1].target.frameIds[0],2);assert.ok(p.calls[1].func.toString().includes("window.confirm"));assert.equal(p.captures.length,0);
 });
-test("mounted editor returns without reinjection",async()=>{
- const p=setup([{frameId:9,result:{mounted:true}}]);await p.click();assert.equal(p.calls.length,2);assert.equal(p.calls[1].target.frameIds[0],9);assert.equal(p.calls[1].files,undefined);
-});
-test("already loaded BPM schema is correlated locally by exact form revision",async()=>{
- const p=setup([{frameId:4,result:{kind:"named",rev:"r"}}]);await p.click();
- const capture=p.calls[1].func;
- const f={location:{origin:"https://example.test",href:"https://example.test/form?oidrevisionform=r"},document:{querySelector:()=>null},frames:[],cafeItems:[{cafeClass:"cafeItem",oid:"g",idstruct:"fd",fgtype:"7"}],processData:{pmactivity:{idactivity:"P1",nmactivity:"Processo"}},itemList:{a:{fgtype:"1",cdactivity:"10",idactivity:"A1",nmactivity:"Atividade"}},activityList:{10:{idactivity:"A1",nmactivity:"Atividade",secret:"never serialized"}},formAssocList:{x:[{oidrevisionform:"r"}]}};
- f.parent=f;f.top=f;f.opener=null;
- const result=vm.runInNewContext("("+capture.toString()+")('r')",{window:f,location:f.location,URL});
- assert.equal(result.designer.length,1);assert.equal(result.processes.length,1);assert.equal(result.processes[0].activityList["10"].idactivity,"A1");assert.equal(result.processes[0].activityList["10"].secret,undefined);
- f.formAssocList.x[0].oidrevisionform="other";
- const wrong=vm.runInNewContext("("+capture.toString()+")('r')",{window:f,location:f.location,URL});assert.equal(wrong.processes.length,0);
+test("icon over a mounted editor only refreshes form data, never closes or reinjects",async()=>{
+ const p=setup([{frameId:9,result:{mounted:true,rev:"r"}}]);await p.click();
+ assert.equal(p.calls.some(x=>x.files),false);assert.equal(p.captures.length,1);assert.equal(p.captures[0][4],true);assert.equal(p.badges.at(-1),"IDE");
 });

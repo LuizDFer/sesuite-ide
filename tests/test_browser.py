@@ -102,11 +102,9 @@ with sync_playwright() as p:
     page.keyboard.insert_text("fdCon");assert ghost.inner_text()=="feccao"
     press("ArrowRight");assert source()=="x = ACAOGRUPO('fdConfeccao';'';'')"
     assert head()==source().index(";")+2
-    page.keyboard.insert_text("Ex");assert ghost.inner_text()=="ibir"
-    press("ArrowDown");assert ghost.inner_text()=="ibir,Habilitar"
-    press("ArrowRight");assert source()=="x = ACAOGRUPO('fdConfeccao';'Exibir,Habilitar';'')"
-    page.keyboard.insert_text(",Rec");assert ghost.inner_text()=="arregar";press("ArrowRight")
-    assert "Exibir,Habilitar,Recarregar" in source()
+    page.keyboard.insert_text("Ex");assert ghost.inner_text()=="ibir,Habilitar,Recarregar",ghost.inner_text()
+    assert "Exibir para edição" in page.locator(".ghost-label").inner_text()
+    press("ArrowRight");assert source()=="x = ACAOGRUPO('fdConfeccao';'Exibir,Habilitar,Recarregar';'')"
     press("Tab");assert head()==source().rindex("''")+1
     press("Tab");assert head()==len(source())
     assert "ACAOITEMGRAFICO" not in source();ok("group: fields, presets, comma, semicolons, next slot")
@@ -159,7 +157,7 @@ with sync_playwright() as p:
     set_text("x = ACAOG");press("Escape");assert ghost.count()==0;press("ArrowRight");assert source()=="x = ACAOG";ok("escape clears")
     set_text("x = ACAOGRUPO('fdCon");assert ghost.inner_text()=="feccao";press("ArrowRight");assert source().endswith("fdConfeccao");ok("context fieldset")
     set_text("x = VALORCAMPO('solicitacao';'exec");assert ghost.inner_text()=="utorConfeccao";press("ArrowRight");assert source().endswith("executorConfeccao");ok("context column")
-    set_text("x = ACAOGRUPO('fdConfeccao';'Ex");assert ghost.inner_text()=="ibir";press("ArrowRight");assert source().endswith("Exibir");ok("context operation")
+    set_text("x = ACAOGRUPO('fdConfeccao';'Ex");assert ghost.inner_text()=="ibir,Habilitar,Recarregar";press("ArrowRight");assert source().endswith("Exibir,Habilitar,Recarregar");ok("context operation")
     for cmd in ("hide","show","disable","enable","require"):
         set_text(cmd);press("Tab");out=source();assert "ACAOITEMGRAFICO" in out and " E ACAOGRUPO" in out
         if cmd=="show":assert "fdComplemento = VALORCAMPO" in out and "SENAO" not in out and "NULO" not in out
@@ -276,7 +274,7 @@ with sync_playwright() as p:
     buf=io.BytesIO()
     with zipfile.ZipFile(buf,"w",zipfile.ZIP_DEFLATED) as z:z.writestr("fixture.txt",base64.b64encode(raw))
     page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,formRevision:'rev'})")
-    set_text("show");press("Tab");assert "Nenhum fieldset" in page.locator(".error").inner_text()
+    set_text("show");press("Tab");assert "ainda não foram carregados" in page.locator(".error").inner_text()
     press("Control+k");page.get_by_role("searchbox").fill("Carregar contexto do formulário")
     with page.expect_file_chooser() as choose_form:press("Enter")
     choose_form.value.set_files({"name":"lab.seform","mimeType":"application/octet-stream","buffer":buf.getvalue()})
@@ -304,19 +302,16 @@ with sync_playwright() as p:
     print(f"Local 5000 lines, dispatch + next frame p95={timings[47]:.2f} ms; max={timings[-1]:.2f} ms")
     ok("5000 lines")
     set_text("final");press("Control+Shift+S");page.wait_for_function("!SEIDE.instance");assert page.evaluate("lab.stored")=="final";ok("save and exit")
-    # Unverified native path: save is blocked, explicit return transfers text only.
+    # Sem comandos nativos: salvar é bloqueado, mas o texto continua sincronizado.
     page.evaluate("SEIDE.mount(document.getElementById('formula'))")
     set_text("rascunho local")
     before=page.evaluate("lab.saveCount")
     press("Control+s")
     assert page.get_by_role("alert").is_visible()
     assert page.evaluate("lab.saveCount")==before
-    assert page.locator("#formula").input_value()=="final"
-    page.evaluate("SEIDE.instance.run('return')")
-    page.wait_for_function("!SEIDE.instance")
-    assert page.locator("#formula").input_value()=="rascunho local"
+    page.wait_for_function("document.getElementById('formula').value==='rascunho local'")
     assert page.evaluate("lab.saveCount")==before
-    ok("unverified native: save blocked and explicit transfer")
+    ok("unverified native: save blocked, text kept in sync")
     assert not errors,errors;assert not network,network;ok("zero HTTP requests and zero JS page errors")
     browser.close()
 print(f"{count} browser checks passed")
