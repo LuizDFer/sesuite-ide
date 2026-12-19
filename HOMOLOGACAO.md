@@ -5,7 +5,7 @@ Cerca de 45 minutos. Use um **formulário e uma regra descartáveis**, em ambien
 ## Preparar
 
 1. Desative as extensões SESuite Autocomplete e Smart Tools avulsas.
-2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser 0.6.1.
+2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser 0.6.2.
 3. Regra de teste, trocando `fdTeste` por um fieldset do formulário. Não use funções aninhadas, como `DIA(HOJE())`: o sesuite-mcp registra que elas não compilam.
 
 ```
@@ -27,7 +27,7 @@ Pare no primeiro que falhar: os seguintes dependem dele.
 | 2 | Digitar uma linha `// teste` e clicar na **segunda** `ACAOGRUPO` | **Um** popup original, com os dados da segunda | |
 | 3 | Cancelar o popup | Nada muda; a edição e o cursor voltam | |
 | 4 | Clicar de novo, mudar a ação e confirmar | Só a segunda linha muda na IDE | |
-| 5 | Ctrl+S | A janela recarrega e a IDE (se automática) diz que voltou "com o texto enviado" | |
+| 5 | Ctrl+S | A janela recarrega e a IDE (se automática) diz que voltou "com o texto enviado". Barra sobre espaços ou linhas: o SESuite mudou o texto; anote o que mudou | |
 | 6 | Fechar e reabrir a regra **com a extensão desativada** | Texto idêntico, inclusive os dois espaços do comentário; uma única gravação | |
 | 7 | Executar o formulário | A regra funciona: foi compilada, não só gravada | |
 
@@ -76,5 +76,6 @@ O editor original foi mantido de propósito. Passe o mouse no ícone para ver o 
 - Evento que atualizou a apresentação (campo `evento` do diagnóstico) e a estrutura de frames (campo `janela`).
 - O popup abre em outra janela ou dentro da página?
 - Salvar recarrega a janela? O SESuite muda o texto ao gravar (espaços, maiúsculas)?
+- O endereço do editor traz `oidrevisionform`, `oidstructform` e `idfield` (campo `parametros` do diagnóstico), inclusive depois de salvar? Sem os três, não há recuperação de rascunho nem aviso de gravação confirmada.
 - Há pedido de contra-senha ao salvar?
 - Rótulos exatos de Salvar e Verificar erros, se não forem encontrados.
