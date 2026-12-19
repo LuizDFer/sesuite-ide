@@ -1,4 +1,5 @@
-// Comandos expandidos com Tab. Regras do SESuite Smart Tools 0.5.0, sem alteração.
+// Comandos expandidos com Tab. Regras do SESuite Smart Tools 0.5.0; em "campo:", as mesmas ações da
+// tabela de comandos dele, iguais às opções do autocomplete (language.js, actionPresets).
 (function (root) {
   "use strict";
   const safe = v => /^[A-Za-z0-9_.-]{1,128}$/.test(v);
@@ -69,11 +70,12 @@
       const groupAction = `ACAOGRUPO(${quote(id)};'${ops[action]}';'')`;
       return `x = ${item} E ${groupAction}`;
     }
-    function fieldLine(col, action) {
+    function fieldLine({key: col, type}, action) {
       quote(col);
       const args = Array(9).fill("");
-      const positions = {hide: [1, 3, 5], show: [4], disable: [1], enable: [0,4,7], require: [0,2,4,7]};
-      for (const position of positions[action]) args[position] = col;
+      // Habilitar, desabilitar, requerido, não requerido, exibir, ocultar, limpar, recarregar
+      const positions = {hide: [1,3,5,7], show: [1,3,4,7], disable: [1,3,4,7], enable: [0,4,7], require: [0,2,4,7]};
+      for (const position of positions[action]) if (position !== 7 || type !== "1") args[position] = col; // Lista não recarrega.
       return `x = ACAO(${args.map(x => "'" + x + "'").join(";")})`;
     }
     if (["hide", "show", "disable", "enable", "require"].includes(command)) {
@@ -83,7 +85,7 @@
         const missing=[],fallback=[],lines=[],used=new Set();
         // Reserve IDs of the other fieldsets so fallback variables cannot collide.
         for(const t of targets){
-          if(t.startsWith("campo:")){lines.push(fieldLine(field(t.slice(6)).key,command));continue;}
+          if(t.startsWith("campo:")){lines.push(fieldLine(field(t.slice(6)),command));continue;}
           const id=group(t),fs=candidates(cat,id);
           if(!fs.length){missing.push(id);continue;}
           if(fs[0].required!==true)fallback.push(id);
@@ -96,7 +98,7 @@
         return {code:lines.join("\n\n"),missing,fallback};
       }
       return targets.map(t => t.startsWith("campo:")
-        ? fieldLine(field(t.slice(6)).key, command)
+        ? fieldLine(field(t.slice(6)), command)
         : groupLine(group(t), command)).join("\n");
     }
     if(command==="value") {

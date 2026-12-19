@@ -32,7 +32,15 @@ test('uma linha por fieldset: hide, disable, enable e require',()=>{
   assert.match(S.generate(c,'require fdCadastro'),/Exibir,Habilitar,Requerido,Recarregar/);
   assert.throws(()=>S.generate(c,'hide',[]));
 });
-test('seleção, campo ACAO, value e load',()=>{const c=cat();assert.doesNotMatch(S.generate(c,'hide',['fdCadastro']),/fdAnalise/);assert.equal(S.generate(c,'disable campo:parecer'),"x = ACAO('';'parecer';'';'';'';'';'';'';'')");assert.equal(S.generate(c,'value parecer'),"seValor = VALORCAMPO('teste';'parecer')");assert.match(S.generate(c,'load'),/ATIVIDADE/);});
+test('seleção, campo ACAO, value e load',()=>{const c=cat();assert.doesNotMatch(S.generate(c,'hide',['fdCadastro']),/fdAnalise/);assert.equal(S.generate(c,'disable campo:parecer'),"x = ACAO('';'parecer';'';'parecer';'parecer';'';'';'parecer';'')");assert.equal(S.generate(c,'value parecer'),"seValor = VALORCAMPO('teste';'parecer')");assert.match(S.generate(c,'load'),/ATIVIDADE/);});
+test('ACAO de campo: snippet e autocomplete geram a mesma linha',()=>{
+  const L=require('../extension/language.js'),c=cat(),text="x = ACAO('parecer')",pos=text.indexOf("')");
+  const p=L.suggest(text,c,[],pos);
+  for(const [command,label] of [['show','Exibir somente leitura'],['disable','Exibir somente leitura'],['enable','Exibir para edição'],['require','Exibir editável e obrigatório'],['hide','Ocultar']]){
+    const plan=L.accept(text,p,label,c);
+    assert.equal(S.generate(c,command+' campo:parecer'),text.slice(0,plan.from)+plan.insert+text.slice(plan.to),command);
+  }
+});
 test('filled explícito e checkbox recusado',()=>{assert.match(S.generate(cat(),'filled fdAnalise parecer valor'),/SE\(/);assert.throws(()=>S.generate(cat(),'filled fdAnalise flag'));});
 test('alvos inválidos, sintaxe perigosa e botões ausentes',()=>{const c=cat();assert.throws(()=>S.generate(c,"show fdInexistente"));assert.throws(()=>S.generate(c,"hide fdCadastro');"));assert.throws(()=>S.generate({...c,buttons:[]},'load'));});
 test('trechos não possuem retorno para evitar alterar fluxo existente',()=>assert.doesNotMatch(S.generate(cat(),'load'),/RETORNO/));
