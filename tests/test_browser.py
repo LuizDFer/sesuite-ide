@@ -13,6 +13,8 @@ with sync_playwright() as p:
     errors=[];network=[]
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.on("request",lambda r:network.append(r.url) if r.url.startswith(("http:","https:")) else None)
+    # Mantém a interceptação ligada: ativá-la só no Enter às vezes perde o seletor de arquivo.
+    page.on("filechooser",lambda chooser:None)
     page.goto(URL)
     page.wait_for_function("!!SEIDE.instance")
     source=lambda:page.evaluate("SEIDE.instance.view.state.doc.toString()")
