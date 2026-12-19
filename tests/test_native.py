@@ -55,6 +55,14 @@ def close_popup(popup, button):
     raise AssertionError("popup não fechou")
 
 
+def wait_ide(page, text):
+    for _ in range(50):
+        if ide_text(page) == text:
+            return
+        page.wait_for_timeout(100)
+    raise AssertionError((ide_text(page), text))
+
+
 def wait_native(frame, text):
     frame.wait_for_function("t=>area().value===t&&model===t", arg=text, timeout=6000)
 
@@ -94,7 +102,7 @@ def dialogos(page):
             close_popup(popup, "#no")
             page.wait_for_function("()=>document.querySelector('.seide-cover')")
             page.wait_for_timeout(700)
-        assert ide_text(page) == CODE
+        wait_ide(page, CODE)
         ok(pagename + ": as cinco chamadas, com repetidas e aninhadas, abrem a própria ocorrência")
 
         # Alteração na terceira ACAOGRUPO, idêntica à segunda, e seleção + Enter.
@@ -109,8 +117,8 @@ def dialogos(page):
         lines[5] = "x = ACAOGRUPO('fdCadastro';'Exibir,Habilitar';'')"
         changed = "\n".join(lines)
         wait_native(frame, changed)
+        wait_ide(page, changed)
         page.wait_for_timeout(700)
-        assert ide_text(page) == changed
         ok(pagename + ": seleção + Enter altera só a ocorrência escolhida e volta ao CodeMirror")
         page.locator(".cm-content").press("Control+z")
         wait_native(frame, CODE)
@@ -124,7 +132,7 @@ def dialogos(page):
     click_call(page, 0)
     frame.locator("#value").wait_for(timeout=6000)
     assert frame.locator("#value").input_value() == "ACAOGRUPO('fdCadastro';'Ocultar';'')"
-    assert page.locator(".seide-cover").is_hidden()
+    page.locator(".seide-cover").wait_for(state="hidden", timeout=1000)
     frame.locator("#value").fill("ACAOGRUPO('fdMovido';'Exibir';'')")
     frame.locator("#ok").click()
     page.locator(".cm-content").wait_for()
@@ -152,7 +160,7 @@ def ribbon(page):
         assert not prompts, prompts
         assert lab.saves == 1 and lab.stored == CODE + "\n// linha nova", lab.stored
         page.locator(".cm-content").wait_for(timeout=9000)
-        assert ide_text(page) == lab.stored
+        wait_ide(page, lab.stored)
         ok(pagename + ": Ctrl+S usa o botão Salvar original, e a IDE reabre após a recarga")
 
     frame = open_ide(page)
@@ -176,14 +184,15 @@ def ribbon(page):
     frame = open_ide(page)
     frame.evaluate("insertFunction()")
     page.wait_for_function("()=>document.querySelector('.seide').shadowRoot.textContent.includes('h = HOJE')", timeout=4000)
-    assert ide_text(page) == CODE + "\nh = HOJE()"
+    wait_ide(page, CODE + "\nh = HOJE()")
     ok("mudança feita pelo SESuite aparece no CodeMirror sem ação do usuário")
 
     lab.requests.clear()
     page.locator(".cm-content").press("Control+End")
     page.keyboard.type("\ny = 12345678901234567890", delay=15)
+    frame.wait_for_function("()=>model.endsWith('y = 12345678901234567890')", timeout=4000)
     page.wait_for_timeout(600)
-    assert frame.evaluate("model").endswith("y = 12345678901234567890") and not lab.requests, lab.requests
+    assert not lab.requests, lab.requests
     ok("digitação sincronizada sem nenhuma requisição")
 
 
