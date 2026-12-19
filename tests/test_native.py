@@ -6,7 +6,7 @@ Não comprova funcionamento no SESuite real.
 import os
 import sys
 import traceback
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import Error, sync_playwright
 from browser_support import extension_context
 from native_lab import CODE, Lab
 
@@ -39,6 +39,20 @@ def ide_text(page):
 
 def click_call(page, n):
     page.locator(".fn-call").nth(n).click()
+
+
+def close_popup(popup, button):
+    # O botão fecha a própria janela, às vezes antes de o Playwright concluir o clique.
+    try:
+        popup.locator(button).click()
+    except Error:
+        if not popup.is_closed():
+            raise
+    for _ in range(50):
+        if popup.is_closed():
+            return
+        popup.context.pages[0].wait_for_timeout(100)
+    raise AssertionError("popup não fechou")
 
 
 def wait_native(frame, text):
@@ -77,7 +91,7 @@ def dialogos(page):
             popup = info.value
             popup.locator("#ok").wait_for()
             assert frame.evaluate("opened.at(-1)") == n, n
-            popup.locator("#no").click()
+            close_popup(popup, "#no")
             page.wait_for_function("()=>document.querySelector('.seide-cover')")
             page.wait_for_timeout(700)
         assert ide_text(page) == CODE
@@ -90,7 +104,7 @@ def dialogos(page):
             page.keyboard.press("Enter")
         popup = info.value
         popup.locator("#value").fill("ACAOGRUPO('fdCadastro';'Exibir,Habilitar';'')")
-        popup.locator("#ok").click()
+        close_popup(popup, "#ok")
         lines = CODE.split("\n")
         lines[5] = "x = ACAOGRUPO('fdCadastro';'Exibir,Habilitar';'')"
         changed = "\n".join(lines)
@@ -188,7 +202,7 @@ def falhas(page):
     page.keyboard.insert_text("x = ACAOGRUPO('fdA';'Exibir';'')")
     with page.expect_popup() as info:
         click_call(page, 0)
-    info.value.locator("#no").click()
+    close_popup(info.value, "#no")
     ok("regra nova, vazia: abre, sincroniza e encontra a representação depois")
 
     frame = open_ide(page, trigger="broken")
