@@ -224,9 +224,9 @@ with sync_playwright() as p:
     set_text("aaa\nbbb\nccc");cursor(0);press("Control+g")
     page.locator(".cm-goto-line input").fill("3");press("Enter")
     assert ranges()[0][0]==8,ranges();page.wait_for_function("SEIDE.instance.view.hasFocus");ok("Ctrl+G goes to line and restores focus")
-    press("Control+Shift+P");assert page.get_by_role("searchbox").is_visible();press("Escape");ok("VS Code command palette shortcut")
-    set_text("x = 'rascunho ç'\n");press("Control+k");assert page.get_by_role("searchbox").is_visible();page.get_by_role("searchbox").fill("Salvar");assert page.get_by_role("button",name="Salvar Ctrl+S",exact=True).is_visible();press("Escape");ok("palette keyboard")
-    set_text("hora = ");press("Control+k");page.get_by_role("searchbox").fill("HORASERVIDOR");press("Enter")
+    press("Control+Shift+P");assert page.get_by_role("combobox",name="Comando").is_visible();press("Escape");ok("VS Code command palette shortcut")
+    set_text("x = 'rascunho ç'\n");press("Control+k");assert page.get_by_role("combobox",name="Comando").is_visible();page.get_by_role("combobox",name="Comando").fill("Salvar");assert page.get_by_role("option",name="salvar Ctrl+S",exact=True).is_visible();press("Escape");ok("palette keyboard")
+    set_text("hora = ");press("Control+k");page.get_by_role("combobox",name="Comando").fill("HORASERVIDOR");press("Enter")
     assert source()=="hora = HORASERVIDOR()";ok("palette uses signatures")
     set_text("x = 'rascunho ç'\n")
     start=source();press("Control+s");page.wait_for_function("lab.stored.includes('rascunho')");assert page.evaluate("lab.stored")==start;ok("native save exact")
@@ -259,11 +259,11 @@ with sync_playwright() as p:
     import gzip,struct
     data=json.dumps(page.evaluate("lab.process"),ensure_ascii=True,separators=(",",":")).encode()
     packed=gzip.compress(b"\xac\xed\x00\x05t"+struct.pack(">H",len(data))+data)
-    press("Control+k");page.get_by_role("searchbox").fill("Limpar contexto BPM");press("Enter")
+    press("Control+k");page.get_by_role("combobox",name="Comando").fill("Limpar contexto BPM");press("Enter")
     set_text("ativ = ATIVIDADE('Identificador')\nSE(ativ = 'C)")
     cursor(source().rindex(")"))
     assert ghost.count()==0
-    press("Control+k");page.get_by_role("searchbox").fill("Carregar contexto BPM")
+    press("Control+k");page.get_by_role("combobox",name="Comando").fill("Carregar contexto BPM")
     with page.expect_file_chooser() as choose_file:press("Enter")
     choose_file.value.set_files({"name":"lab.procx","mimeType":"application/octet-stream","buffer":packed})
     page.wait_for_function("!!document.querySelector('.seide').shadowRoot.querySelector('.ghost')")
@@ -277,16 +277,48 @@ with sync_playwright() as p:
     with zipfile.ZipFile(buf,"w",zipfile.ZIP_DEFLATED) as z:z.writestr("fixture.txt",base64.b64encode(raw))
     page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,formRevision:'rev'})")
     set_text("show");press("Tab");assert "ainda não foram carregados" in page.locator(".error").inner_text()
-    press("Control+k");page.get_by_role("searchbox").fill("Carregar contexto do formulário")
+    press("Control+k");page.get_by_role("combobox",name="Comando").fill("Carregar contexto do formulário")
     with page.expect_file_chooser() as choose_form:press("Enter")
     choose_form.value.set_files({"name":"lab.seform","mimeType":"application/octet-stream","buffer":buf.getvalue()})
     page.wait_for_function("document.querySelector('.seide').shadowRoot.querySelector('.error').hidden")
     set_text("show");press("Tab");assert "fdComplemento = VALORCAMPO('solicitacao';'dataValidacao')" in source()
     ok("SEFORM import enables conditional show locally without additional requests")
 
+    # Linha de comandos e catálogo: mesmo registro, sem mexer no documento, na seleção nem no histórico.
+    field=page.get_by_role("combobox",name="Comando");chosen=page.locator(".options [aria-selected=true]");completion=page.locator(".entry div")
+    set_text("a = 1\nb = 2");page.wait_for_timeout(600);page.keyboard.insert_text("3");cursor(2);press("Shift+ArrowRight");before=ranges()
+    press("Control+k");assert completion.text_content()=="" and chosen.count()==0
+    press("Enter");assert field.is_visible() and source()=="a = 1\nb = 23"
+    press("Escape");assert ranges()==before and not field.is_visible() and page.evaluate("SEIDE.instance.view.hasFocus")
+    press("Control+k");press("Control+k");assert ranges()==before and not field.is_visible()
+    press("Control+z");assert source()=="a = 1\nb = 2";ok("command line keeps selection, history and document")
+    press("Control+k");page.keyboard.type("FOR");assert completion.text_content()=="FORmatar"
+    press("ArrowRight");assert field.input_value()=="formatar"
+    field.fill("proximo");assert chosen.inner_text()=="próximo SE"
+    field.fill("nada disso");assert chosen.count()==0 and completion.text_content()=="";press("Enter");assert field.is_visible()
+    field.fill("sal");press("ArrowUp");assert chosen.inner_text().startswith("salvar e sair");press("ArrowDown");assert chosen.inner_text().split()==["salvar","Ctrl+S"]
+    press("Escape");ok("command completion: partial, case, accents, arrows and no match")
+    press("Control+k");page.keyboard.type("limpar contexto");press("Enter");press("Escape")
+    page.evaluate("SEIDE.instance.setCatalog({...lab.catalog})")
+    page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native:{...native,validate:null},catalog:null})")
+    assert page.get_by_role("button",name="Verificar erros",exact=True).is_disabled()
+    press("Control+k");page.keyboard.type("verificar erros");assert chosen.get_attribute("aria-disabled")=="true"
+    press("Enter");chosen.click(force=True);assert field.is_visible();press("Escape");ok("unavailable command is shown disabled and never runs")
+    page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog})")
+    set_text("x = ACAOG");assert ghost.count()==1
+    press("Control+k");assert ghost.count()==0
+    page.mouse.click(400,400);assert not field.is_visible() and page.locator(".options > div").count()==0
+    ok("suggestions disappear when their context is lost")
+    set_text("x = ");functions=page.get_by_role("button",name="Funções",exact=True);menu=page.get_by_role("menu",name="Funções")
+    functions.click();assert menu.is_visible() and menu.get_by_role("menuitem").count()==page.evaluate("Object.keys(SELanguage.definitions).length")
+    press("ArrowDown");press("ArrowDown");press("Escape");assert not menu.is_visible() and source()=="x = "
+    functions.click();functions.click();assert not menu.is_visible()
+    functions.click();menu.get_by_role("menuitem",name="VALORCAMPO",exact=True).click();assert source()=="x = VALORCAMPO('solicitacao';'')",source()
+    press("Control+z");press("Control+k");page.keyboard.type("valorcampo");press("Enter");assert source()=="x = VALORCAMPO('solicitacao';'')";ok("catalog and command line insert from the same registry")
+
     page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog,settings:{menu:false}})")
     assert not page.locator(".workspace header").is_visible()
-    press("Control+k");assert page.get_by_role("searchbox").is_visible();press("Escape")
+    press("Control+k");assert page.get_by_role("combobox",name="Comando").is_visible();press("Escape")
     page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog})")
     ok("optional invisible menu preserves keyboard access")
     # Existing settings retain independent optional shortcut switches.

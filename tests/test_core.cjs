@@ -250,14 +250,31 @@ test("native fold placeholder theme overrides the light default and preserves th
 test("search, navigation, controls, tooltips and highlights use selected theme",()=>{
   const cfg=IDE.config(require("../themes/dracula.json")),theme=IDE.editorTheme(cfg);
   a.equal(theme[".cm-panel.cm-search, .cm-panel.cm-dialog"].backgroundColor,cfg.surface);
-  a.equal(theme[".cm-textfield, .cm-button"].backgroundColor,cfg.background);
-  a.equal(theme[".cm-textfield, .cm-button"].backgroundImage,"none");
+  a.equal(theme[".cm-textfield"].backgroundColor,cfg.background);
+  a.equal(theme[".cm-button"].backgroundImage,"none");
   a.equal(theme[".cm-tooltip"].backgroundColor,cfg.surface);
   a.equal(theme[".cm-tooltip.cm-tooltip-above .cm-tooltip-arrow:after"].borderTopColor,cfg.surface);
   a.equal(theme[".cm-searchMatch.cm-searchMatch-selected"].backgroundColor,cfg.accent+"55");
   a.equal(theme["&.cm-focused .cm-matchingBracket"].backgroundColor,cfg.accent+"25");
 });
 
+test("command search ignores case and accents, ranks prefix first and keeps registry order",()=>{
+  const list=["salvar","salvar e sair","verificar erros","próximo SE","ACAOGRUPO","ACAO"].map(name=>({name})),names=q=>IDE.findCommands(list,q).map(c=>c.name);
+  a.deepEqual(names("SAL"),["salvar","salvar e sair"]);
+  a.deepEqual(names("proximo"),["próximo SE"]);
+  a.deepEqual(names("erros"),["verificar erros"]);
+  a.deepEqual(names("acao"),["ACAOGRUPO","ACAO"]);
+  a.deepEqual(names("sair"),["salvar e sair"]);
+  a.deepEqual(names("zzz"),[]);
+  a.equal(names("  ").length,list.length);
+});
+test("default theme is Dracula and older exported themes still import",()=>{
+  const dracula=require("../themes/dracula.json");
+  a.deepEqual(IDE.config({}),dracula);
+  const {error,...old}=dracula;
+  a.equal(IDE.config({...old,background:"#101010"}).background,"#101010");
+  a.equal(IDE.config(old).error,error);
+});
 test("autocomplete inside SE conditions, never within unknown functions or strings",()=>{
   const c=normalize(fixture());
   a.ok(L.suggest("SE(ATIV)",c,[],7).values.includes("ATIVIDADE"));

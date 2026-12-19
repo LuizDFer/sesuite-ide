@@ -166,8 +166,8 @@ def ribbon(page):
 
     frame = open_ide(page)
     page.locator(".cm-content").press("Control+k")
-    page.get_by_role("searchbox").fill("verificar")
-    page.get_by_role("searchbox").press("Enter")
+    page.get_by_role("combobox", name="Comando").fill("verificar")
+    page.get_by_role("combobox", name="Comando").press("Enter")
     page.locator(".error.notice").wait_for(timeout=6000)
     assert "Nenhum erro encontrado." in page.locator(".error").inner_text()
     ok("Verificar erros usa o comando original e mostra a mensagem dele")
@@ -175,8 +175,8 @@ def ribbon(page):
     page.once("dialog", lambda d: (seen.append(d.message), d.accept()))
     replace_all(page, "x = ACAOGRUPO('ERRO';'';'')")
     page.locator(".cm-content").press("Control+k")
-    page.get_by_role("searchbox").fill("verificar")
-    page.get_by_role("searchbox").press("Enter")
+    page.get_by_role("combobox", name="Comando").fill("verificar")
+    page.get_by_role("combobox", name="Comando").press("Enter")
     page.wait_for_timeout(1500)
     assert seen == ["PARÂMETRO INVÁLIDO: 'ERRO' Linha - 1"], seen
     assert page.locator(".cm-content").is_visible() and lab.saves == 0
@@ -514,7 +514,7 @@ def cobertura_da_ribbon(page):
     for pagename in ("editor_frame.php", "frames.php"):
         frame = open_ide(page, pagename)
         # A cobertura isola estilos da página sem perder o tema da IDE.
-        assert page.locator(".seide header button").first.evaluate("e=>getComputedStyle(e).color") == "rgb(220, 224, 230)"
+        assert page.locator(".seide header button").first.evaluate("e=>getComputedStyle(e).color") == "rgb(248, 248, 242)"
         # Camadas e estilos agressivos da aplicação.
         page.evaluate("""()=>{const s=document.createElement('style');s.textContent='div,section,main{display:inline!important;position:static!important;opacity:.2;transform:scale(.5);max-height:50px;margin:30px}';document.documentElement.append(s);
           if(document.body.tagName==='BODY'){const d=document.createElement('p');d.style.cssText='position:fixed;inset:0;z-index:2147483647;background:red';document.body.append(d);}}""")

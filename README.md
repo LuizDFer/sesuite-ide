@@ -1,6 +1,18 @@
-# SESuite IDE — 0.6.2 alpha (experimental)
+# SESuite IDE — 0.7.0 alpha (experimental, refinamento visual)
 
 O editor original do SESuite é o motor; o CodeMirror é a interface; a extensão conecta os dois. **Testada só em laboratório fictício. Ainda não homologada no SESuite real.** Roteiro: [HOMOLOGACAO.md](HOMOLOGACAO.md).
+
+> A versão de homologação continua sendo a **0.6.2**, na branch `experimental/native-bridge-060`. Esta só muda aparência e interação; ponte, ativação, salvamento, rascunhos, captura e snippets são os mesmos.
+
+## Interface (0.7)
+
+- **Barra superior:** Funções à esquerda; Verificar erros, Salvar e Salvar e sair à direita. Um comando indisponível aparece esmaecido e não executa.
+- **Linha de comandos:** Ctrl+K (ou Ctrl+Shift+P) abre a linha na parte de baixo; fora disso ela não existe na tela. A busca aceita trecho do nome, sem diferença de maiúsculas ou acentos. ↑/↓ alternam, → e Tab completam, Enter executa, Esc fecha. Com o campo vazio, Enter não faz nada.
+- **Funções:** catálogo por categoria, ancorado à barra, navegável por setas.
+- **Registro único:** barra, catálogo e linha de comandos usam a mesma lista (`commands` em `extension/editor.js`).
+- **Ribbon original:** as funções não são lidas da ribbon. A estrutura real dela não é conhecida e o texto de um botão não informa parâmetros; o catálogo continua o estático, sem requisições.
+- **Busca, ir para linha, erros e perguntas** ficam na mesma faixa inferior.
+- **Tema:** Dracula é o padrão de quem nunca salvou preferências. Para quem já salvou, use Restaurar ou importe `themes/dracula.json` nas opções. Há uma cor nova, `error`; temas antigos continuam válidos.
 
 ## Ponte nativa (0.6)
 
@@ -109,7 +121,7 @@ Tema clássico: importe `themes/dracula.json` nas configurações da extensão, 
 | F3 / Shift+F3 | Próxima / anterior ocorrência da busca |
 | Ctrl+G | Ir para linha |
 | Ctrl+Shift+[ / Ctrl+Shift+] | Recolher / expandir bloco SE |
-| Ctrl+Shift+P ou Ctrl+K | Paleta de comandos |
+| Ctrl+Shift+P ou Ctrl+K | Linha de comandos |
 | Ctrl+S / Ctrl+Shift+S | Salvar / salvar e sair, pelos botões originais |
 
 Os comandos também podem ser encontrados na paleta; o navegador pode reservar atalhos como Ctrl+L e Ctrl+H. Mantidos Ctrl+K e Ctrl+Shift+S conforme o fluxo do SESuite, diferentes dos padrões do VS Code. Tab navega nos argumentos e expande snippets antes de indentar. A formatação altera somente espaços iniciais, usa quatro espaços, trata SE/SENAO/FIM e conserva o conteúdo de strings multilinha. Não valida a pseudolinguagem no compilador real. A busca usa o componente nativo do CodeMirror reposicionado e traduzido; não foi redesenhada integralmente. Referência: https://code.visualstudio.com/docs/reference/default-keybindings.

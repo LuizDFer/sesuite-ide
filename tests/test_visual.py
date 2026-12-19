@@ -99,14 +99,43 @@ with sync_playwright() as p:
         nav.wait_for(state="hidden")
         page.wait_for_function("SEIDE.instance.view.hasFocus")
         page.keyboard.press("Control+k")
-        palette=wait_visible(page.locator(".palette"))
-        assert css(palette,"backgroundColor")==rgb(config["surface"])
-        assert css(palette.locator("input"),"backgroundColor")==rgb(config["background"])
-        assert palette.bounding_box()["width"]<=size[0]
-        screenshot(page,f"{label}-palette")
+        line=wait_visible(page.locator(".command"))
+        field=line.get_by_role("combobox")
+        options=page.locator(".options")
+        assert css(line,"backgroundColor")==css(options,"backgroundColor")==rgb(config["surface"])
+        box=line.bounding_box()
+        assert (box["x"],box["width"],box["y"]+box["height"])==(0,size[0],size[1]),box
+        assert options.bounding_box()["y"]+options.bounding_box()["height"]<=box["y"]+1
+        assert page.locator(".ghost").count()==0
+        screenshot(page,f"{label}-command")
+        field.press_sequentially("SAL")
+        assert page.locator(".entry div").text_content()=="SALvar"
+        screenshot(page,f"{label}-command-complete")
+        field.press("ArrowUp")
+        assert options.locator("[aria-selected=true]").inner_text().startswith("salvar e sair")
+        field.press("Tab")
+        assert field.input_value()=="salvar e sair" and page.evaluate("lab.saveCount")==0
+        field.fill("acao")
+        screenshot(page,f"{label}-command-options")
+        assert line.bounding_box()==box
+        field.fill("")
+        field.press_sequentially("se")
+        row,view=options.locator("[aria-selected=true]").bounding_box(),options.bounding_box()
+        assert view["y"]<=row["y"] and row["y"]+row["height"]<=view["y"]+view["height"],(row,view)
+        field.press("Escape")
+        line.wait_for(state="hidden")
+        page.wait_for_function("SEIDE.instance.view.hasFocus")
+        page.get_by_role("button",name="Funções",exact=True).click()
+        menu=wait_visible(page.get_by_role("menu",name="Funções"))
+        assert css(menu,"backgroundColor")==rgb(config["surface"])
+        area=menu.bounding_box()
+        assert area["x"]>=0 and area["x"]+area["width"]<=size[0] and area["y"]+area["height"]<=size[1],area
+        assert menu.evaluate("e=>e.scrollWidth<=e.clientWidth")
+        screenshot(page,f"{label}-catalog")
         page.keyboard.press("Escape")
-        palette.wait_for(state="hidden")
-        print(f"PASS {label} jump to line and palette",flush=True)
+        menu.wait_for(state="hidden")
+        assert source()==TEXT
+        print(f"PASS {label} jump to line, command line and catalog",flush=True)
         draft="SE(VERDADEIRO)\n    SE\nFIM"
         page.evaluate("text=>{const v=SEIDE.instance.view;v.dispatch({changes:{from:0,to:v.state.doc.length,insert:text},selection:{anchor:text.indexOf('\\nFIM')}});v.focus()}",draft)
         ghost=wait_visible(page.locator(".ghost"))
