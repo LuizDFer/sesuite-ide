@@ -125,6 +125,7 @@ def ribbon(page):
     page.on("dialog", lambda d: (prompts.append(d.type), d.accept()) if d.type == "beforeunload" else None)
     for pagename in ("editor_frame.php", "frames.php"):
         frame = open_ide(page, pagename)
+        prompts.clear()  # Sair do teste anterior com rascunho avisa, e deve avisar.
         page.locator(".cm-content").press("Control+End")
         page.keyboard.insert_text("\n// linha nova")
         page.keyboard.press("Control+s")
