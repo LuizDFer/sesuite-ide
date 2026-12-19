@@ -64,7 +64,10 @@ function render(){
   box().innerHTML=out.split('\n').map(l=>(opt.click==='line'?'<div onclick="openFunction(0)">':'<div>')+(l||'&nbsp;')+'</div>').join('');
 }
 function argsOf(i){const c=parse(model)[i];return model.slice(c.from,c.to);}
-function applyFunction(i,value){if(+opt.delay)setTimeout(()=>applyNow(i,value),+opt.delay);else applyNow(i,value);}
+function applyFunction(i,value){
+  // Confirmação interna que só aparece depois que o popup devolve o valor: ainda faz parte do diálogo.
+  if(opt.dialog==='chain'){setTimeout(()=>{const d=document.createElement('div');d.id='confirmar';d.style.cssText='position:fixed;left:80px;top:60px;width:300px;height:80px;background:#fff;z-index:960';d.innerHTML='Confirmar alteração? <button id="sim">Sim</button>';document.body.append(d);d.querySelector('#sim').onclick=()=>{d.remove();applyNow(i,value);};},50);return;}
+  if(+opt.delay)setTimeout(()=>applyNow(i,value),+opt.delay);else applyNow(i,value);}
 function applyNow(i,value){const c=parse(model)[i];area().value=model.slice(0,c.from)+value+model.slice(c.to);render();}
 function openFunction(i){
   opened.push(i);
@@ -79,7 +82,13 @@ function openFunction(i){
     d.querySelector('#ok').onclick=()=>{d.style.display='none';applyFunction(i,d.querySelector('#value').value);};d.querySelector('#no').onclick=()=>{d.style.display='none';};
     return;
   }
-  if(opt.dialog==='popup'){window.open('/popup?i='+i,'_blank','width=420,height=300');return;}
+  if(opt.dialog==='popup'||opt.dialog==='chain'){window.open('/popup?i='+i,'_blank','width=420,height=300');return;}
+  // Painel flutuante com botão que aparece com o clique e fica (ajuda, dica, barra de ferramentas): não é o diálogo.
+  if(opt.dialog==='sticky'||opt.dialog==='panel'){
+    if(!document.getElementById('panel')){const p=document.createElement('div');p.id='panel';p.style.cssText='position:fixed;right:10px;top:10px;width:240px;height:80px;background:#eee;z-index:950';p.innerHTML='Ajuda da função <button id="hidePanel">Ocultar dica</button>';document.body.append(p);}
+    if(opt.dialog==='sticky')window.open('/popup?i='+i,'_blank','width=420,height=300');
+    return;
+  }
   setTimeout(()=>{
     const d=document.createElement('div');d.id='inner';d.style.cssText='position:fixed;left:80px;top:60px;width:420px;height:170px;background:#fff;border:1px solid #555;z-index:900';
     d.innerHTML='<input id="value" style="width:380px"><button id="ok">OK</button><button id="no">Cancelar</button>';
@@ -130,6 +139,8 @@ class Lab:
                 opt = {"trigger": q.get("trigger", "keyup"), "dialog": q.get("dialog", "popup"), "click": q.get("click", "onclick"),
                        "save": q.get("save", ""), "delay": q.get("delay", "0"), "late": q.get("late", "0"), "spaces": q.get("spaces", ""),
                        "period": q.get("period", "200")}
+                # Página pesada: blocos de aplicação/ribbon com texto, títulos e manipuladores, como uma tela real carregada.
+                heavy = "".join(f'<div class="bloco"><span title="Ação {i}" onclick="void 0">Ação {i}</span><a href="#{i}">item</a><img alt="ícone {i}" width="1" height="1"></div>' for i in range(int(q.get("heavy", "0"))))
                 query = html.escape(url.query)
                 if url.path == "/popup":
                     return self.reply("""<meta charset="utf-8"><input id="value" style="width:350px"><button id="ok">OK</button><button id="no">Cancelar</button>
@@ -150,7 +161,7 @@ class Lab:
                     return self.reply(f"""<!doctype html><meta charset="utf-8"><title>Editor fictício</title><body>{ribbon}
 <form id="f" name="f" action="/save?{query}" method="post"><input type="hidden" id="txformula" name="txformula"><input type="hidden" id="sair" name="sair"></form>
 <textarea id="preEditor_tx" style="width:95%;height:150px">{html.escape(lab.stored)}</textarea><div id="status"></div>{foreign}
-<div id="apresentacao" style="height:200px;overflow:auto;font-family:monospace"></div>
+<div id="apresentacao" style="height:200px;overflow:auto;font-family:monospace"></div><div id="pesado">{heavy}</div>
 <script>{ENGINE.replace('__OPT__', json.dumps(opt))}</script>""")
                 self.reply("", 404)
 

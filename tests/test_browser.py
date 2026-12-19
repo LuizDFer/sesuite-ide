@@ -40,7 +40,7 @@ with sync_playwright() as p:
         assert css(marker,"color")==rgb(config["foreground"])
         assert source()==original
         marker.hover()
-        assert css(marker,"color")==rgb(config["accent"])
+        assert css(marker,"color")==rgb(config["foreground"])
         marker.click()
         assert marker.count()==0 and source()==original
         press("Control+f")

@@ -241,7 +241,7 @@ test("native fold placeholder theme overrides the light default and preserves th
     a.equal(mark.backgroundColor,"transparent");
     a.equal(mark.border,"none");
     a.equal(mark.color,cfg.foreground);
-    a.equal(theme[".cm-foldPlaceholder:hover"].color,cfg.accent);
+    a.equal(theme[".cm-foldPlaceholder:hover"].color,cfg.foreground);
     const state=CM.EditorState.create({extensions:[CM.EditorView.theme(theme,{dark:true})]});
     const rules=state.facet(CM.EditorView.styleModule).flatMap(mod=>mod.rules);
     a.ok(rules.some(rule=>rule.includes(".cm-foldPlaceholder {background-color: transparent; border: none;")));

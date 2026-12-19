@@ -85,7 +85,7 @@
       ".cm-cursor, .cm-dropCursor":{borderLeftColor:opts.foreground,borderLeftWidth:"2px",marginLeft:"-1px"},
       ".cm-selectionBackground":{backgroundColor:opts.selection+" !important"},
       ".cm-foldPlaceholder":{backgroundColor:"transparent",border:"none",color:opts.foreground,opacity:".65",borderRadius:"3px",margin:"0 .2em",padding:"0 .15em",cursor:"pointer"},
-      ".cm-foldPlaceholder:hover":{backgroundColor:opts.selection+"40",color:opts.accent,opacity:"1"},
+      ".cm-foldPlaceholder:hover":{backgroundColor:opts.selection+"40",color:opts.foreground,opacity:"1"},
       ".cm-foldGutter .cm-gutterElement":{width:"14px",padding:"0",textAlign:"center",color:opts.gutter,cursor:"pointer"},
       ".cm-panels":{backgroundColor:"transparent",color:opts.foreground,border:"none"},
       ".cm-panel.cm-search, .cm-panel.cm-dialog":panel,
@@ -147,7 +147,7 @@
       .options div{flex:none;display:flex;justify-content:space-between;gap:24px;padding:0 12px 0 calc(12px + 2ch);white-space:nowrap;cursor:pointer}
       .options div[aria-selected=true]{background:${opts.selection}}.options div:hover:not([aria-selected=true]){background:${opts.selection}60}.options small{font-size:inherit;color:${opts.gutter}}.options [aria-selected=true] small{color:inherit;opacity:.7}.options [aria-disabled=true]{opacity:.4;cursor:default}
       .error,.question{flex:none;max-height:30%;overflow:auto;padding:4px 12px;white-space:pre-wrap;background:${opts.surface};border-top:1px solid ${opts.selection};color:${opts.error}}.error.notice{color:${opts.foreground}}
-      .question{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:16px;color:${opts.foreground}}.question button{padding:0;color:${opts.accent};text-decoration:underline;text-underline-offset:3px}.question button:hover{color:${opts.foreground}}
+      .question{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:16px;color:${opts.foreground}}.question button{padding:0 8px;color:${opts.foreground};background:${opts.selection}}.question button:hover{background:${opts.matchActive}}
       .ghost{color:${opts.gutter};pointer-events:none;font-style:normal;user-select:none;white-space:pre;background:transparent;border:0}
       .ghost-label{color:${opts.gutter};padding-left:1ch;pointer-events:none}
       .fn-call{text-decoration:underline;text-decoration-color:${opts.function}70;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}.fn-call:hover{text-decoration-color:currentColor}
@@ -155,7 +155,7 @@
       .cm-scroller .cm-line{padding-left:6px}
       .cm-foldGutter span[title="Recolher bloco"]{opacity:0}.cm-gutters:hover .cm-foldGutter span{opacity:1}
       .editor .se-fold,.editor .cm-foldPlaceholder{background:transparent!important;border:0!important;box-shadow:none!important;color:${opts.foreground};opacity:.65;border-radius:0;display:inline;margin:0 .28em;padding:0 .1em;cursor:pointer;user-select:none}
-      .editor .se-fold:hover,.editor .cm-foldPlaceholder:hover{background:${opts.selection}55!important;color:${opts.accent};opacity:1}
+      .editor .se-fold:hover,.editor .cm-foldPlaceholder:hover{background:${opts.selection}55!important;color:${opts.foreground};opacity:1}
       .editor .cm-panels{background:transparent!important;color:${opts.foreground};border:0!important;container-type:inline-size}
       .editor .cm-search{display:flex;align-items:center;gap:0}.editor .cm-panel:is(.cm-search,.cm-dialog){padding-right:36px!important}.editor .cm-search br{display:none}
       .editor :is(.cm-search,.cm-dialog) :is(input,button,label){height:22px;margin:0!important;font-size:inherit!important;line-height:20px;vertical-align:middle}
@@ -364,6 +364,7 @@
       if(saving)keepDraft(view.state.doc.toString());
       const promise=bridge.run(action,arg);render();
       const r=await promise;saving=false;
+      if(!closed)findValidate();
       if(closed)return;
       if(!r.ok){
         if(r.unconfirmed)return giveBack();
@@ -539,7 +540,7 @@
     for(const event of ["keydown","submit","click"])host.addEventListener(event,restoreDialogFocus);
     // A ribbon pode terminar de carregar depois da IDE: algumas tentativas, sem varrer a página para sempre.
     let looks=0;
-    const watchTimer=setInterval(()=>{watch();if(looks<20&&!bridge.busy&&topBar.some(([b])=>b.disabled)){looks++;renderBar();}},500);cleanup.push(()=>{clearInterval(watchTimer);clearTimeout(syncTimer);});
+    const watchTimer=setInterval(()=>{watch();if(looks<20&&!bridge.busy&&topBar.some(([b])=>b.disabled)){looks++;findValidate();renderBar();}},500);cleanup.push(()=>{clearInterval(watchTimer);clearTimeout(syncTimer);});
     host.addEventListener("focusout",()=>{if(syncTimer)push();});
     for(const [target,type,action] of [[window,"beforeunload",leaving],[surfaceWindow,"beforeunload",leaving],[window,"pagehide",unloading]]){
       target.addEventListener(type,action);cleanup.push(()=>target.removeEventListener(type,action));
@@ -573,10 +574,15 @@
     }
     formFile.onchange=()=>{const file=formFile.files[0];formFile.value="";importForm(file);};
     // Registro único: barra superior, catálogo e linha de comandos mostram e executam estes mesmos itens.
+    // Procurar "Verificar erros" percorre a página inteira: o resultado fica guardado e só é refeito
+    // na abertura, nas tentativas da ribbon tardia e depois de cada comando nativo, nunca a cada tecla.
+    let validateFound=false;
+    function findValidate(){validateFound=!native.has||native.has("validate");}
+    findValidate();
     function commands(){const busy=bridge.busy;return [
       {name:"salvar",run:()=>run("save",false),off:!native.save||busy,keys:"Ctrl+S"},
       {name:"salvar e sair",run:()=>run("save",true),off:!native.save||busy,keys:"Ctrl+Shift+S"},
-      {name:"verificar erros",run:()=>run("validate"),off:!native.validate||(native.has&&!native.has("validate"))||busy},
+      {name:"verificar erros",run:()=>run("validate"),off:!native.validate||!validateFound||busy},
       {name:"localizar",run:()=>openSearch(false),off:busy,keys:"Ctrl+F"},
       {name:"substituir",run:()=>openSearch(true),off:busy,keys:"Ctrl+H"},
       {name:"ir para linha",run:()=>CM.gotoLine(view),off:busy,keys:"Ctrl+G"},

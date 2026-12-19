@@ -641,13 +641,112 @@ def insercao_multilinha_preserva_quebras(page):
     wait_native(frame, code + "\nabc\ndef")
 
 
+NOVO = "ACAOGRUPO('fdNovo';'Exibir';'')"
+LINES = CODE.split("\n")
+
+
+def com_novo():
+    lines = LINES[:]
+    lines[2] = "x = " + NOVO
+    return "\n".join(lines)
+
+
+def ide_de_volta(page, text):
+    page.locator(".seide-cover").wait_for(state="visible", timeout=6000)
+    wait_editable(page)
+    wait_ide(page, text)
+
+
+def painel_ao_lado_do_popup_nao_trava(page):
+    # Painel com botão que surge com o clique e fica: ao fechar o popup, a IDE volta sozinha.
+    frame = open_ide(page, dialog="sticky")
+    with page.expect_popup() as info:
+        click_call(page, 1)
+    info.value.locator("#value").fill(NOVO)
+    close_popup(info.value, "#ok")
+    ide_de_volta(page, com_novo())
+    assert frame.locator("#panel").is_visible() and frame.evaluate("opened") == [1]
+
+
+def popup_aberto_por_muito_tempo(page):
+    frame = open_ide(page, dialog="popup")
+    with page.expect_popup() as info:
+        click_call(page, 1)
+    page.wait_for_timeout(8000)  # diálogo legítimo: a IDE espera, travada, sem prazo
+    assert page.locator(".cm-content[contenteditable=true]").count() == 0 and frame.evaluate("opened") == [1]
+    info.value.locator("#value").fill(NOVO)
+    close_popup(info.value, "#ok")
+    ide_de_volta(page, com_novo())
+    assert frame.evaluate("opened") == [1]
+
+
+def dialogo_interno_aberto_por_muito_tempo(page):
+    frame = open_ide(page, dialog="inner")
+    click_call(page, 1)
+    frame.locator("#inner #value").wait_for(timeout=6000)
+    page.wait_for_timeout(8000)
+    assert not page.locator(".seide-cover").is_visible() and page.locator(".cm-content[contenteditable=true]").count() == 0
+    frame.locator("#inner #value").fill(NOVO)
+    frame.locator("#ok").click()
+    ide_de_volta(page, com_novo())
+    assert frame.evaluate("opened") == [1]
+
+
+def confirmacao_depois_do_popup_e_esperada(page):
+    frame = open_ide(page, dialog="chain")
+    with page.expect_popup() as info:
+        click_call(page, 1)
+    info.value.locator("#value").fill(NOVO)
+    close_popup(info.value, "#ok")
+    frame.locator("#confirmar").wait_for()
+    page.wait_for_timeout(3000)
+    assert not page.locator(".seide-cover").is_visible() and page.locator(".cm-content[contenteditable=true]").count() == 0
+    frame.locator("#sim").click()
+    ide_de_volta(page, com_novo())
+
+
+def painel_sem_popup_aguarda_e_campo_original_retoma(page):
+    # Sem popup, um painel com botões não se distingue de um diálogo interno: a IDE espera.
+    # Clicar no campo original continua sendo a forma de voltar.
+    frame = open_ide(page, dialog="panel")
+    click_call(page, 1)
+    frame.locator("#panel").wait_for()
+    page.wait_for_timeout(3000)
+    assert not page.locator(".seide-cover").is_visible()
+    frame.locator("#preEditor_tx").click()
+    ide_de_volta(page, CODE)
+    assert frame.evaluate("opened") == [1]
+
+
+def ctrl_k_rapido_em_pagina_pesada(page):
+    # 32 mil elementos na página: cada tecla na linha de comandos continua imediata.
+    lab.reset()
+    page.goto(lab.url(heavy=8000))
+    page.locator(".cm-content").wait_for(timeout=15000)
+    assert page.locator("#pesado *").count() == 32000
+    page.evaluate("""()=>{window.__teclas=[];new PerformanceObserver(l=>{for(const e of l.getEntries())if(['keydown','keypress','input'].includes(e.name))__teclas.push(e.duration)}).observe({type:'event',durationThreshold:16})}""")
+    page.locator(".cm-content").click()
+    page.keyboard.press("Control+k")
+    for ch in "verificar":
+        page.keyboard.press(ch)
+        page.wait_for_timeout(100)
+    page.wait_for_timeout(500)
+    worst = max(page.evaluate("__teclas") or [0])
+    assert worst < 100, f"tecla mais lenta: {worst} ms"
+    assert page.locator(".options [aria-selected=true]", has_text="verificar erros").count() == 1
+    assert page.locator(".options [aria-selected=true][aria-disabled=false]").count() == 1
+    page.keyboard.press("Escape")
+
+
 REGRESSIONS = [espaco_em_literal_nao_confirma, regra_vazia_desatualizada_nao_salva, divergencia_guarda_as_duas_versoes,
     dialogo_com_estrago_parcial, textarea_substituido, recarga_isolada_devolve_o_rascunho, salvar_recusado, salvar_cancelado,
     salvar_sem_resposta, salvar_demorado, salvar_recarrega_sem_o_texto, uma_acao_por_clique, selecao_multipla_nao_abre,
     resposta_depois_de_fechar, popup_fechado_pelo_x, popup_bloqueado, aviso_flutuante_nao_e_dialogo,
     dialogo_em_iframe_e_reutilizado, globais_restauradas_apos_erro, editor_tardio, iframe_inacessivel, cobertura_da_ribbon,
     janela_independente_e_aplicacao_em_volta, digitar_e_desfazer_nao_fecha_a_ide, insercao_multilinha_preserva_quebras,
-    rascunho_so_volta_na_mesma_regra, rascunho_vazio_e_recuperavel, espacos_alterados_ao_gravar_nao_confirmam, nbsp_em_literal, regra_extensa_operacoes_seguidas]
+    rascunho_so_volta_na_mesma_regra, rascunho_vazio_e_recuperavel, espacos_alterados_ao_gravar_nao_confirmam, nbsp_em_literal, regra_extensa_operacoes_seguidas,
+    painel_ao_lado_do_popup_nao_trava, popup_aberto_por_muito_tempo, dialogo_interno_aberto_por_muito_tempo,
+    confirmacao_depois_do_popup_e_esperada, painel_sem_popup_aguarda_e_campo_original_retoma, ctrl_k_rapido_em_pagina_pesada]
 
 groups = {f.__name__: f for f in (gatilhos, dialogos, ribbon, falhas)}
 names = sys.argv[1:] or [*groups, "regressoes"]

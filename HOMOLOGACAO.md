@@ -5,7 +5,7 @@ Cerca de 45 minutos. Use um **formulário e uma regra descartáveis**, em ambien
 ## Preparar
 
 1. Desative as extensões SESuite Autocomplete e Smart Tools avulsas.
-2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser 0.6.2.
+2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser a do `manifest.json` da branch homologada: 0.6.2 em `experimental/native-bridge-060`, 0.7.0 em `experimental/visual-070` (mesma ponte, com o refinamento visual).
 3. Regra de teste, trocando `fdTeste` por um fieldset do formulário. Não use funções aninhadas, como `DIA(HOJE())`: o sesuite-mcp registra que elas não compilam.
 
 ```
@@ -62,6 +62,9 @@ O item 6 decide a integridade. Se o texto voltar diferente, interrompa e não us
 | 20 | `hide`, `show`, `disable`, `enable`, `require`, `load` + Tab; autocomplete com setas e → | Como nas extensões atuais | |
 | 21 | `show campo:<coluna>` + Tab | `ACAO` com Desabilitar, Não requerido, Exibir e Recarregar; confirmar que é a regra desejada | |
 | 22 | Abrir a maior regra disponível (só cópia) e clicar em uma função | Digitação fluida; anotar a demora do popup | |
+| 23 | Na maior regra, Ctrl+K e digitar "verificar" letra por letra | Cada letra aparece na hora, sem travar | |
+| 24 | Abrir o popup de uma função e deixá-lo aberto por um minuto; depois confirmar | A IDE espera o tempo que for e volta com a alteração | |
+| 25 | Se ao clicar em uma função surgir, além do popup, algum painel ou barra que fica na tela, fechar o popup | A IDE volta sozinha. Se não voltar, clique no campo de texto original e anote o painel | |
 
 ## Se aparecer uma barra com duas opções
 

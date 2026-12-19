@@ -67,7 +67,7 @@ with sync_playwright() as p:
         snap=screenshot(page,f"{label}-folded")
         ratios=[no_white_fill(snap,m.bounding_box()) for m in markers.all()]
         markers.first.hover()
-        assert css(markers.first,"color")==rgb(config["accent"])
+        assert css(markers.first,"color")==rgb(config["foreground"])
         markers.first.click()
         assert markers.count()==2 and source()==TEXT
         print(f"PASS {label} three folds, no white fill, unfold preserves text; max bright pixels {max(ratios):.1%}",flush=True)

@@ -448,14 +448,20 @@
         if (!shown) return dialog ? {ok: false, error: "O SESuite não abriu a janela desta função."} : {ok: false, status: "unknown", message: ""};
         // Termina quando não há janela aberta e o texto fica parado: a resposta pode chegar
         // depois que a janela fecha, ou uma janela pode abrir outra.
-        for (let last = text.read(), quiet = performance.now(); performance.now() - quiet < 600; await wait(100)) {
+        for (let last = text.read(), quiet = performance.now(), beside = null; performance.now() - quiet < 600; await wait(100)) {
+          // Quando o clique abre um popup, ele é o diálogo. Camadas que já estavam abertas ao lado dele
+          // (ajuda, barra de ferramentas) deixam de ser esperadas quando ele fecha; as que surgirem depois
+          // continuam sendo, assim como um diálogo interno ou um popup que fique aberto o tempo que for.
+          const alive = page("poll").alive;
+          if (alive && !beside) beside = new Set(scan());
+          else if (!alive && beside) { for (const x of beside) known.add(x); open = open.filter(x => !known.has(x)); beside = null; }
           // A janela interna ficaria atrás da IDE: sai da frente até ela fechar.
           if (scan().length && !hidden) {
             hidden = true; api.cover?.hide();
             field.addEventListener("pointerdown", resume, {once: true});
           }
           const now = text.read(); // Interrompe se o editor original foi fechado.
-          if (now !== last || !resumed && (open.length || page("poll").alive)) quiet = performance.now();
+          if (now !== last || !resumed && (open.length || alive)) quiet = performance.now();
           last = now;
         }
         if (dialog) return {ok: true, cancelled: text.read() === before};

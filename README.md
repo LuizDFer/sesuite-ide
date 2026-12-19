@@ -12,7 +12,7 @@ O editor original do SESuite é o motor; o CodeMirror é a interface; a extensã
 - **Registro único:** barra, catálogo e linha de comandos usam a mesma lista (`commands` em `extension/editor.js`).
 - **Ribbon original:** as funções não são lidas da ribbon. A estrutura real dela não é conhecida e o texto de um botão não informa parâmetros; o catálogo continua o estático, sem requisições.
 - **Busca, ir para linha, erros e perguntas** ficam na mesma faixa inferior.
-- **Tema:** Dracula é o padrão de quem nunca salvou preferências. Para quem já salvou, use Restaurar ou importe `themes/dracula.json` nas opções. Cores opcionais: `error`, `match` (ocorrências da palavra e resultados da busca, padrão `#3a3d4b`) e `matchActive` (resultado atual e parêntese correspondente, padrão `#5b5e70`). Seleção usa `selection` (`#44475a`). Temas antigos sem essas chaves continuam válidos e recebem os padrões; o ciano (`accent`) não é mais usado em seleção, ocorrências, busca ou parênteses.
+- **Tema:** Dracula é o padrão de quem nunca salvou preferências. Para quem já salvou, use Restaurar ou importe `themes/dracula.json` nas opções. Cores opcionais: `error`, `match` (ocorrências da palavra e resultados da busca, padrão `#3a3d4b`) e `matchActive` (resultado atual e parêntese correspondente, padrão `#5b5e70`). Seleção usa `selection` (`#44475a`). Temas antigos sem essas chaves continuam válidos e recebem os padrões; o ciano (`accent`) não é mais usado na interface; a chave continua aceita nos temas por compatibilidade, sem efeito visível.
 
 ## Ponte nativa (0.6)
 
@@ -117,7 +117,7 @@ Tema clássico: importe `themes/dracula.json` nas configurações da extensão, 
 | Shift+Alt+F | Formatar indentação da regra |
 | Ctrl+/ | Alternar comentário de linha (//) |
 | Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z | Desfazer / refazer |
-| Ctrl+F / Ctrl+H | Localizar / substituir (painel superior compacto) |
+| Ctrl+F / Ctrl+H | Localizar / substituir (faixa inferior compacta) |
 | F3 / Shift+F3 | Próxima / anterior ocorrência da busca |
 | Ctrl+G | Ir para linha |
 | Ctrl+Shift+[ / Ctrl+Shift+] | Recolher / expandir bloco SE |
