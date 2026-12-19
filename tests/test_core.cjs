@@ -1,4 +1,4 @@
-const {test}=require("node:test"),a=require("node:assert/strict"),{Bridge}=require("../extension/bridge.js"),C=require("../extension/catalog.js"),S=require("../extension/snippets.js"),L=require("../extension/language.js");
+const {test}=require("node:test"),a=require("node:assert/strict"),{Bridge,sameCode}=require("../extension/bridge.js"),C=require("../extension/catalog.js"),S=require("../extension/snippets.js"),L=require("../extension/language.js");
 function fixture(){
   const group=(id,x,y,w,h)=>({idstruct:id,fgtype:"7",vlposx:x,vlposy:y,vlwidth:w,vlheight:h});
   const field=(id,a,x,y,required="1")=>({idstruct:id,fgtype:"3",oidattributemodel:a,fgrequired:required,vlposx:x,vlposy:y,vlwidth:50,vlheight:20});
@@ -27,11 +27,46 @@ test("duplicate while pending",async()=>{const p=pair();let resolve;p.n.save=()=
 test("failed save preserves and permits explicit retry",async()=>{const p=pair();p.n.save=async()=>({ok:false,error:"falha"});p.change("draft");a.equal((await p.b.run("save")).ok,false);a.equal(p.e.read(),"draft");p.n.save=async()=>({ok:true});a.equal((await p.b.run("save")).ok,true);});
 test("truncated write suppresses save",async()=>{const p=pair();p.n.write=v=>p.external(v.slice(0,-1));p.change("draft");a.equal((await p.b.run("save")).ok,false);a.equal(p.count(),0);a.equal(p.e.read(),"draft");});
 test("external edit never overwritten",async()=>{const p=pair();p.external("changed");p.change("draft");a.equal((await p.b.run("save")).ok,false);a.equal(p.n.read(),"changed");a.equal(p.e.read(),"draft");});
-test("typing is pushed and native changes are pulled; conflict keeps the native version",()=>{
+test("typing is pushed and native changes are pulled; divergence keeps both until the user chooses",async()=>{
   const p=pair();p.change("draft");p.b.push();a.equal(p.n.read(),"draft");a.equal(p.b.pull(),"");
   p.external("nativo");a.equal(p.b.pull(),"pulled");a.equal(p.e.read(),"nativo");
   p.change("meu");p.external("dele");a.throws(()=>p.b.push(),/preservado/);
-  a.equal(p.b.pull(),"conflict");a.equal(p.e.read(),"dele");a.equal(p.n.read(),"dele");
+  const both=()=>{a.equal(p.e.read(),"meu");a.equal(p.n.read(),"dele");};
+  for(let i=0;i<3;i++)a.equal(p.b.pull(),"diverged");
+  both();a.throws(()=>p.b.push(),/preservado/);a.equal((await p.b.run("save")).ok,false);a.equal(p.count(),0);both();
+  const seen=[],write=p.e.write;p.e.write=v=>{seen.push(v);write(v);};
+  p.b.resolve(true);a.equal(p.n.read(),"meu");a.equal(p.e.read(),"meu");a.deepEqual(seen,["dele","meu"]);
+  a.equal((await p.b.run("save")).ok,true);
+  p.change("meu 2");p.external("dele 2");p.b.pull();p.b.resolve(false);a.equal(p.e.read(),"dele 2");a.equal(p.n.read(),"dele 2");
+});
+test("a failed dialog that changed the rule is never pulled over the draft",async()=>{
+  const p=pair();p.change("draft");p.n.dialog=async()=>{p.external("parcial");return {ok:false,error:"erro"};};
+  a.equal((await p.b.run("dialog")).ok,false);a.equal(p.b.pull(),"diverged");a.equal(p.e.read(),"draft");a.equal(p.n.read(),"parcial");
+});
+test("a dialog may only change its own call",async()=>{
+  const code="x = DIA(a)\ny = DIA(b)",call=L.calls(code)[1];
+  for(const [next,ok] of [["x = DIA(a)\ny = DIA(c;d)",true],["x=DIA( a )\ny = DIA(c)",true],["x = DIA(z)\ny = DIA(b)",false],["x = DIA(a)",false]]){
+    const p=pair(code);p.n.dialog=async()=>{p.external(next);return {ok:true};};
+    a.equal((await p.b.run("dialog",call)).ok,ok,next);a.equal(p.e.read(),ok?next:code);
+  }
+});
+test("save outcome is passed through without being turned into success",async()=>{
+  for(const status of ["unknown","refused","cancelled"]){
+    const p=pair();p.n.save=async()=>({ok:false,status,message:"m"});p.change("draft");
+    const r=await p.b.run("save");a.equal(r.ok,false);a.equal(r.status,status);a.equal(r.error,undefined);
+  }
+});
+test("comparison keeps literals, comments, token limits, operators and line breaks",()=>{
+  for(const [x,y] of [["ALERT('AB')","ALERT('A B')"],["a b = 1","ab = 1"],["// nota um","// notaum"],["x = 1\ny = 2","x = 1 y = 2"],
+    ["// a\nx = 1","// a x = 1"],["t = 'a\nb'","t = 'a b'"],["x <> ''","x < > ''"],["x = 1 2","x = 12"],["t = 'a  b'","t = 'a b'"],["","x"]])
+    a.equal(sameCode(x,y),false,x+" | "+y);
+  for(const [x,y] of [["x = DIA(h)","x=DIA( h )"],["x = 1\n\n\ny = 2\n","x = 1\ny = 2"],["t = 'a b'","t\u00a0=\u00a0'a\u00a0b'"],["    SE (a)","SE(a)"],["ação = 1","ação  =  1"]])
+    a.equal(sameCode(x,y),true,x+" | "+y);
+  a.equal(sameCode("t = 'it\\'s // não' + \"a 'b\"","t='it\\'s // não'+\"a 'b\""),true);
+});
+test("calls report the end of their own parentheses, or of the document when incomplete",()=>{
+  const code="d = DIA(HOJE())\nx = ACAO(')';(a))\ny = DIA(1";
+  a.deepEqual(L.calls(code).map(c=>code.slice(c.from,c.end)),["DIA(HOJE())","HOJE()","ACAO(')';(a))","DIA(1"]);
 });
 test("unconfirmed representation never reaches the native command",async()=>{
   const p=pair();p.n.confirm=async()=>false;p.change("draft");

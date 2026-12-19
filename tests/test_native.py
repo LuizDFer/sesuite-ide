@@ -1,14 +1,15 @@
 """Ponte nativa com a extensão real (MV3) sobre o editor fictício de native_lab.py.
 
-Uso: python tests/test_native.py [grupo]   (gatilhos | dialogos | ribbon | falhas)
+Uso: python tests/test_native.py [grupo]   (gatilhos | dialogos | ribbon | falhas | regressoes) ou o nome de uma regressão
 Não comprova funcionamento no SESuite real.
 """
 import os
 import sys
 import traceback
+from time import monotonic
 from playwright.sync_api import Error, sync_playwright
 from browser_support import extension_context
-from native_lab import CODE, Lab
+from native_lab import CODE, VALID_CODE, Lab
 
 lab = Lab()
 passed = 0
@@ -246,20 +247,384 @@ def falhas(page):
     ok("diálogo que não abre libera a edição e informa")
 
 
+# Regressões: uma falha auditada por função, cada uma em página própria e independente das outras.
+MINE = "\n// meu texto"
+QUESTION = ".question:not([hidden])"
+
+
+def wait_editable(page):
+    page.locator(".cm-content[contenteditable=true]").wait_for()
+
+
+def append(page, text=MINE):
+    wait_editable(page)
+    page.locator(".cm-content").press("Control+End")
+    page.keyboard.insert_text(text)
+
+
+def press_save(page):
+    page.locator(".cm-content").focus()
+    page.keyboard.press("Control+s")  # locator.press esperaria a navegação terminar.
+
+
+def warning(page, text, timeout=6000):
+    page.locator(".error:not([hidden])", has_text=text).wait_for(timeout=timeout)
+
+
+def asks_before_leaving(page):
+    seen = []
+    page.on("dialog", lambda d: (seen.append(d.type), d.accept()))
+    page.goto("about:blank")
+    return "beforeunload" in seen
+
+
+def espaco_em_literal_nao_confirma(page):
+    frame = open_ide(page, trigger="broken")
+    replace_all(page, CODE.replace("'texto com ACAO", "'textocom ACAO"))
+    click_call(page, 0)
+    page.wait_for_function("()=>!document.querySelector('.seide-cover')", timeout=8000)
+    assert frame.evaluate("opened") == []
+
+
+def regra_vazia_desatualizada_nao_salva(page):
+    open_ide(page, trigger="broken")
+    replace_all(page, "")
+    press_save(page)
+    page.wait_for_timeout(2500)
+    assert lab.saves == 0 and lab.stored == CODE
+
+
+def divergencia_guarda_as_duas_versoes(page):
+    for keep, label in ((True, "Manter o meu texto"), (False, "Usar o texto do SESuite")):
+        frame = open_ide(page, trigger="poll", idfield=int(keep))
+        append(page)
+        frame.evaluate("area().value='// do SESuite'")
+        page.locator(QUESTION).wait_for()
+        append(page, " e mais")
+        page.wait_for_timeout(1200)
+        mine = CODE + MINE + " e mais"
+        assert ide_text(page) == mine and frame.evaluate("area().value") == "// do SESuite"
+        press_save(page)
+        page.wait_for_timeout(300)
+        assert frame.evaluate("commands") == 0
+        page.get_by_role("button", name=label).click()
+        chosen, other = (mine, "// do SESuite") if keep else ("// do SESuite", mine)
+        wait_ide(page, chosen)
+        wait_native(frame, chosen)
+        page.locator(".cm-content").press("Control+z")
+        wait_ide(page, other)
+        page.once("dialog", lambda d: d.accept())
+
+
+def dialogo_com_estrago_parcial(page):
+    frame = open_ide(page, dialog="partial")
+    append(page)
+    click_call(page, 0)
+    frame.locator("#ok").click()
+    page.locator(QUESTION).wait_for(timeout=8000)
+    page.wait_for_timeout(1200)
+    assert ide_text(page) == CODE + MINE
+    assert frame.evaluate("area().value").startswith("// estrago parcial")
+
+
+def textarea_substituido(page):
+    frame = open_ide(page, trigger="poll")
+    frame.evaluate("()=>{const a=area(),b=a.cloneNode();b.value=a.value;a.replaceWith(b);}")
+    append(page)
+    wait_native(frame, CODE + MINE)
+    assert page.locator(".error:not([hidden])").count() == 0
+
+
+def recarga_isolada_devolve_o_rascunho(page):
+    frame = open_ide(page, "frames.php")
+    append(page)
+    page.on("dialog", lambda d: d.accept())
+    frame.evaluate("setTimeout(()=>location.reload(),0)")
+    page.locator(QUESTION).wait_for(timeout=12000)
+    wait_ide(page, CODE)
+    page.get_by_role("button", name="Recuperar o meu texto").click()
+    wait_ide(page, CODE + MINE)
+    wait_native(editor_frame(page), CODE + MINE)
+
+
+def salvar_recusado(page):
+    open_ide(page, save="refuse")
+    append(page)
+    page.once("dialog", lambda d: d.accept())
+    press_save(page)
+    warning(page, "recusou")
+    assert lab.saves == 0 and asks_before_leaving(page)
+
+
+def salvar_cancelado(page):
+    frame = open_ide(page, save="confirm")
+    append(page)
+    page.once("dialog", lambda d: d.dismiss())
+    press_save(page)
+    warning(page, "cancelado")
+    assert lab.saves == 0 and frame.evaluate("commands") == 1 and asks_before_leaving(page)
+
+
+def salvar_sem_resposta(page):
+    frame = open_ide(page, save="silent")
+    append(page)
+    press_save(page)
+    warning(page, "ainda não respondeu", 12000)
+    assert frame.evaluate("commands") == 1 and asks_before_leaving(page)
+
+
+def salvar_demorado(page):
+    open_ide(page, save="slow")
+    append(page)
+    press_save(page)
+    warning(page, "recarregou a regra com o texto enviado", 12000)
+    assert lab.saves == 1 and lab.stored == CODE + MINE
+
+
+def salvar_recarrega_sem_o_texto(page):
+    open_ide(page, save="lose")
+    append(page)
+    press_save(page)
+    page.locator(QUESTION).wait_for(timeout=12000)
+    page.get_by_role("button", name="Recuperar o meu texto").click()
+    wait_ide(page, CODE + MINE)
+    assert lab.saves == 1
+
+
+def uma_acao_por_clique(page):
+    for click in ("both", "dblclick"):
+        frame = open_ide(page, click=click, dialog="inner")
+        click_call(page, 1)
+        frame.locator("#no").first.wait_for()
+        page.wait_for_timeout(400)
+        assert frame.evaluate("opened") == [1], (click, frame.evaluate("opened"))
+        frame.locator("#no").click()
+        page.locator(".cm-content").wait_for()
+
+
+def selecao_multipla_nao_abre(page):
+    frame = open_ide(page, dialog="inner")
+    page.locator(".cm-line").nth(1).click(position={"x": 2, "y": 5})
+    page.keyboard.press("Home")
+    for _ in range(4):
+        page.keyboard.press("ArrowRight")
+    page.keyboard.press("Shift+ArrowDown")
+    page.keyboard.press("Shift+End")
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(700)
+    assert frame.evaluate("opened") == []
+    assert ide_text(page).split("\n")[1:3] == ["x = ", ""], ide_text(page)
+
+
+def resposta_depois_de_fechar(page):
+    for delay in (400, 1500):
+        frame = open_ide(page, delay=delay, idfield=delay)
+        with page.expect_popup() as info:
+            click_call(page, 4)
+        info.value.locator("#value").fill("ACAOGRUPO('fdDepois';'Exibir';'')")
+        close_popup(info.value, "#ok")
+        page.wait_for_timeout(delay + 900)
+        lines = CODE.split("\n")
+        lines[5] = "x = ACAOGRUPO('fdDepois';'Exibir';'')"
+        wait_ide(page, "\n".join(lines))
+        assert page.locator(QUESTION).count() == 0
+        wait_editable(page)
+        page.keyboard.press("Control+End")  # Sem clicar: o foco voltou ao CodeMirror.
+        page.keyboard.insert_text(" ")
+        wait_ide(page, "\n".join(lines) + " ")
+        page.once("dialog", lambda d: d.accept())
+
+
+def popup_fechado_pelo_x(page):
+    open_ide(page)
+    with page.expect_popup() as info:
+        click_call(page, 2)
+    info.value.close()
+    append(page)
+    wait_ide(page, CODE + MINE)
+
+
+def popup_bloqueado(page):
+    frame = open_ide(page)
+    frame.evaluate("window.open=originals.open=()=>null")
+    click_call(page, 0)
+    warning(page, "bloqueou")
+    assert frame.evaluate("opened") == [0] and frame.evaluate("intact()")
+
+
+def aviso_flutuante_nao_e_dialogo(page):
+    frame = open_ide(page, dialog="toast")
+    with page.expect_popup() as info:
+        click_call(page, 0)
+    page.wait_for_timeout(500)
+    assert frame.locator("#toast").count() == 1 and page.locator(".seide-cover").is_visible()
+    close_popup(info.value, "#no")
+    append(page)
+    wait_ide(page, CODE + MINE)
+
+
+def dialogo_em_iframe_e_reutilizado(page):
+    for dialog in ("iframe", "reuse"):
+        frame = open_ide(page, dialog=dialog)
+        box = frame.frame_locator("#innerFrame") if dialog == "iframe" else frame
+        for n, button in ((1, "#no"), (4, "#ok")):
+            click_call(page, n)
+            box.locator("#value").wait_for()
+            page.locator(".seide-cover").wait_for(state="hidden", timeout=2000)
+            if button == "#ok":
+                box.locator("#value").fill("ACAOGRUPO('fdNovo';'Exibir';'')")
+            box.locator(button).click()
+            page.locator(".cm-content").wait_for()
+            page.wait_for_timeout(800)
+        lines = CODE.split("\n")
+        lines[5] = "x = ACAOGRUPO('fdNovo';'Exibir';'')"
+        wait_ide(page, "\n".join(lines))
+        assert frame.evaluate("opened") == [1, 4]
+
+
+def globais_restauradas_apos_erro(page):
+    frame = open_ide(page, dialog="throw")
+    click_call(page, 0)
+    warning(page, "não abriu", 12000)
+    assert frame.evaluate("intact()") and frame.evaluate("opened") == [0]
+    errors.clear()  # Exceção proposital do editor fictício.
+
+
+def editor_tardio(page):
+    open_ide(page, late=1800)
+    wait_ide(page, CODE)
+
+
+def iframe_inacessivel(page):
+    frame = open_ide(page, foreign=1)
+    with page.expect_popup() as info:
+        click_call(page, 1)
+    close_popup(info.value, "#no")
+    assert frame.evaluate("opened") == [1]
+
+
+COVERED = """()=>{const out=[];for(let i=0;i<9;i++)for(let j=0;j<9;j++){
+  const x=Math.round(1+(innerWidth-3)*i/8),y=Math.round(1+(innerHeight-3)*j/8),el=document.elementFromPoint(x,y);
+  if(!el?.closest('.seide-cover'))out.push([x,y,el?.tagName]);}return out;}"""
+
+
+def cobertura_da_ribbon(page):
+    size = page.viewport_size
+    for pagename in ("editor_frame.php", "frames.php"):
+        frame = open_ide(page, pagename)
+        # A cobertura isola estilos da página sem perder o tema da IDE.
+        assert page.locator(".seide header button").first.evaluate("e=>getComputedStyle(e).color") == "rgb(220, 224, 230)"
+        # Camadas e estilos agressivos da aplicação.
+        page.evaluate("""()=>{const s=document.createElement('style');s.textContent='div,section,main{display:inline!important;position:static!important;opacity:.2;transform:scale(.5);max-height:50px;margin:30px}';document.documentElement.append(s);
+          if(document.body.tagName==='BODY'){const d=document.createElement('p');d.style.cssText='position:fixed;inset:0;z-index:2147483647;background:red';document.body.append(d);}}""")
+        for width, height in ((1280, 720), (640, 400), (1600, 900)):
+            page.set_viewport_size({"width": width, "height": height})
+            page.wait_for_timeout(150)
+            assert page.evaluate(COVERED) == [], (pagename, width, page.evaluate(COVERED))
+        page.evaluate("document.documentElement.style.zoom='1.5'")
+        assert page.evaluate(COVERED) == [], pagename + " com zoom"
+        frame.evaluate("insertFunction()")  # O original continua vivo por baixo.
+        wait_ide(page, CODE + "\nh = HOJE()")
+    page.set_viewport_size(size)
+
+
+def janela_independente_e_aplicacao_em_volta(page):
+    lab.reset()
+    page.goto(lab.base + "/ribbon")
+    with page.expect_popup() as info:
+        page.evaluate("u=>{window.open(u,'_blank','width=700,height=500')}", lab.url("frames.php"))
+    rule = info.value
+    rule.locator(".cm-content").wait_for(timeout=9000)
+    assert rule.evaluate(COVERED) == []
+    rule.close()
+    page.goto(lab.base + "/app?classname=formeditor")
+    inner = page.frame_locator("iframe")
+    inner.locator(".cm-content").wait_for(timeout=9000)
+    assert page.evaluate("()=>document.elementFromPoint(20,20).id") == "menu"
+    assert next(f for f in page.frames if "frames.php" in f.url).evaluate(COVERED) == []
+
+
+def regra_extensa_operacoes_seguidas(page):
+    code = "\n".join(f"x = ACAOGRUPO('fd{i % 7}';'Exibir';'')" for i in range(600)) + "\n" + VALID_CODE
+    frame = open_ide(page, code=code)
+    expected = code.split("\n")
+    for n in (3, 0, 5):
+        with page.expect_popup() as info:
+            click_call(page, n)
+        info.value.locator("#value").fill(f"ACAOGRUPO('fd{n}';'Ocultar';'')")
+        close_popup(info.value, "#ok")
+        expected[n] = f"x = ACAOGRUPO('fd{n}';'Ocultar';'')"
+        frame.wait_for_function("t=>model===t", arg="\n".join(expected), timeout=6000)
+        wait_editable(page)
+    append(page)
+    press_save(page)
+    warning(page, "recarregou a regra com o texto enviado", 12000)
+    wanted = "\n".join(expected) + MINE
+    different = [(i, a, b) for i, (a, b) in enumerate(zip(lab.stored.split("\n"), wanted.split("\n"))) if a != b]
+    assert lab.saves == 1 and lab.stored == wanted, (lab.saves, different[:5])
+
+
+def digitar_e_desfazer_nao_fecha_a_ide(page):
+    frame = open_ide(page, trigger="poll", period=3500, dialog="inner")
+    append(page, "z")
+    page.wait_for_timeout(400)
+    page.keyboard.press("Control+z")
+    click_call(page, 1)
+    frame.locator("#no").click()
+    assert frame.evaluate("[opened,renders]") == [[1], 1]
+
+
+def insercao_multilinha_preserva_quebras(page):
+    code = "\n".join(f"x{i} = {i}" for i in range(600))
+    frame = open_ide(page, code=code)
+    append(page, "\nabc\ndef")
+    wait_native(frame, code + "\nabc\ndef")
+
+
+REGRESSIONS = [espaco_em_literal_nao_confirma, regra_vazia_desatualizada_nao_salva, divergencia_guarda_as_duas_versoes,
+    dialogo_com_estrago_parcial, textarea_substituido, recarga_isolada_devolve_o_rascunho, salvar_recusado, salvar_cancelado,
+    salvar_sem_resposta, salvar_demorado, salvar_recarrega_sem_o_texto, uma_acao_por_clique, selecao_multipla_nao_abre,
+    resposta_depois_de_fechar, popup_fechado_pelo_x, popup_bloqueado, aviso_flutuante_nao_e_dialogo,
+    dialogo_em_iframe_e_reutilizado, globais_restauradas_apos_erro, editor_tardio, iframe_inacessivel, cobertura_da_ribbon,
+    janela_independente_e_aplicacao_em_volta, digitar_e_desfazer_nao_fecha_a_ide, insercao_multilinha_preserva_quebras, regra_extensa_operacoes_seguidas]
+
 groups = {f.__name__: f for f in (gatilhos, dialogos, ribbon, falhas)}
-chosen = [groups[name] for name in sys.argv[1:]] or list(groups.values())
+names = sys.argv[1:] or [*groups, "regressoes"]
+chosen = [groups[n] for n in names if n in groups]
+isolated = [f for f in REGRESSIONS if "regressoes" in names or f.__name__ in names]
+assert chosen or isolated, "nenhum teste com esse nome"
+failures = []
+errors = []
 with sync_playwright() as p, extension_context(p, authorize=lab.base) as (ctx, worker):
-    page = ctx.new_page()
-    page.set_default_timeout(8000)
-    errors = []
-    page.on("pageerror", lambda e: errors.append(str(e)))
-    try:
-        for group in chosen:
-            group(page)
-        assert not errors, errors
-    except Exception:
-        # Sai na hora: fechar o navegador com diálogo aberto pode travar.
-        traceback.print_exc()
-        print("erros da página:", errors, "| IDE:", page.locator(".error").all_inner_texts(), flush=True)
-        os._exit(1)
+    def new_page():
+        page = ctx.new_page()
+        page.set_default_timeout(8000)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        return page
+    if chosen:
+        page = new_page()
+        try:
+            for group in chosen:
+                group(page)
+            assert not errors, errors
+        except Exception:
+            # Sai na hora: fechar o navegador com diálogo aberto pode travar.
+            traceback.print_exc()
+            print("erros da página:", errors, "| IDE:", page.locator(".error").all_inner_texts(), flush=True)
+            os._exit(1)
+        page.close()
+    for test in isolated:
+        page, start = new_page(), monotonic()
+        errors.clear()
+        try:
+            test(page)
+            assert not errors, errors
+            ok(f"{test.__name__} ({monotonic() - start:.1f} s)")
+        except Exception as e:
+            failures.append(test.__name__)
+            where = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == __file__]
+            print("FAIL", test.__name__, "linhas", where, type(e).__name__, str(e).split("Call log")[0].strip()[:300], errors, flush=True)
+        page.close()
 print(passed, "verificações da ponte nativa")
+if failures:
+    sys.exit("Falharam: " + ", ".join(failures))

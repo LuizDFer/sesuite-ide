@@ -121,8 +121,9 @@
   }
 
   // Todas as chamadas do documento, em ordem, fora de textos e comentários.
+  // "to" termina o nome e "end" termina os parênteses (ou o documento, se não fecham).
   function calls(text){
-    const out=[];
+    const out=[],stack=[];
     let quote="";
     for(let i=0;i<text.length;i++){
       const c=text[i],n=text[i+1];
@@ -134,8 +135,10 @@
       }else if(c==="'"||c==='"')quote=c;
       else if(c==="("){
         const m=/([\p{L}_][\p{L}\p{N}_]*)[ \t]*$/u.exec(text.slice(Math.max(0,i-160),i));
-        if(m&&!words.includes(m[1].toUpperCase())){const from=i-m[0].length;out.push({name:m[1],from,to:from+m[1].length});}
-      }
+        const from=m?i-m[0].length:0,call=m&&!words.includes(m[1].toUpperCase())?{name:m[1],from,to:from+m[1].length,end:text.length}:null;
+        if(call)out.push(call);
+        stack.push(call);
+      }else if(c===")"){const call=stack.pop();if(call)call.end=i+1;}
     }
     return out;
   }

@@ -95,19 +95,26 @@
       "&.cm-focused .cm-nonmatchingBracket":{backgroundColor:"#ff555530",outline:"1px solid #ff555560"}
     };
   }
-  function mount(source,{native=root.SEBridge.nativeTextarea(source),catalog=null,settings={},formRevision=catalog?.revision||"",fullWindow=false}={}){
+  function mount(source,{native=root.SEBridge.nativeTextarea(source),catalog=null,settings={},formRevision=catalog?.revision||"",fullWindow=false,draft="",keepDraft=()=>{}}={}){
     if(root.SEIDE.instance)return root.SEIDE.instance;
     const opts=config(settings), start=native.read();
     const surface=fullWindow?root.SEBridge.editorSurface(source):document;
     const surfaceWindow=surface.defaultView;
-    let cover=null,removeShell=()=>{};
+    // Cada recurso registra como se desfaz; serve para fechar e para uma abertura interrompida.
+    const cleanup=[];
+    let closed=false;
+    function destroy(){
+      if(closed)return;
+      closed=true;root.SEIDE.instance=null;
+      for(const undo of cleanup.reverse())try{undo();}catch{}
+    }
     try{
     const shell=surface.createElement("section");shell.className="seide";shell.setAttribute("aria-label","SESuite IDE");
     const shadow=shell.attachShadow({mode:"open"}), container=surface.createElement("main");container.className="workspace";
     const style=surface.createElement("style");style.textContent=`
-      :host{position:fixed;inset:0;z-index:2147483646;background:${opts.background};color:${opts.foreground};display:block;font:13px system-ui,sans-serif;color-scheme:dark}
+      :host{position:fixed;inset:0;z-index:2147483646;display:block}
       *{box-sizing:border-box}button,input,select{font:inherit;color:inherit}
-      .workspace{display:flex;flex-direction:column;height:100%;overflow:hidden;background:${opts.background}}
+      .workspace{display:flex;flex-direction:column;height:100%;overflow:hidden;background:${opts.background};color:${opts.foreground};font:13px system-ui,sans-serif;color-scheme:dark}
       header{height:28px;flex:none;display:flex;align-items:center;gap:1px;padding:0 8px;border-bottom:1px solid ${opts.selection}44;font-size:12px}header[hidden]{display:none}
       header button{border:0;background:transparent;padding:4px 8px;cursor:pointer;border-radius:2px}
       header button:hover{background:#ffffff12} button:disabled{opacity:.35;cursor:default}
@@ -118,6 +125,8 @@
       .results button{display:flex;justify-content:space-between;text-align:left;width:100%;padding:6px 8px;border:0;background:transparent;cursor:pointer}
       .results button[aria-selected=true]{background:${opts.selection}}.results small{color:${opts.foreground};opacity:.65}
       .error{flex:none;background:#542c31;padding:8px 12px;color:#ffced3;white-space:pre-wrap}.error[hidden]{display:none}.error.notice{background:${opts.surface};color:${opts.foreground}}
+      .question{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;background:#542c31;color:#ffced3;padding:8px 12px}.question[hidden]{display:none}
+      .question button{border:1px solid #ffced380;border-radius:3px;background:transparent;padding:3px 9px;cursor:pointer}
       .ghost{color:${opts.gutter};pointer-events:none;font-style:normal;user-select:none;white-space:pre;background:transparent;border:0}
       .ghost-label{font-size:.8em;color:${opts.gutter};padding-left:12px;pointer-events:none;opacity:.75}
       .fn-call{text-decoration:underline;text-decoration-color:${opts.function}66;text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
@@ -140,12 +149,24 @@
     const input=surface.createElement("input");input.type="search";input.placeholder="Pesquisar comandos";input.setAttribute("aria-label","Pesquisar comandos");
     const select=surface.createElement("select");select.setAttribute("aria-label","Categoria");
     const results=surface.createElement("div");results.className="results";filter.append(input,select);palette.append(filter,results);
-    container.append(header,error,host,palette);
-    if(fullWindow){cover=root.SEBridge.coverEditor(shell,surface);native.cover=cover;removeShell=cover.remove;}
-    else{surface.body.append(shell);removeShell=()=>shell.remove();}
-    let view,bridge,syncTimer=0,watchTimer=0,closed=false,idx=0,cycled=false,choice=0,commands=[],symbolPrefix=null,symbols=[],saved=start;
+    const question=surface.createElement("div");question.className="question";question.hidden=true;question.setAttribute("role","alert");
+    container.append(header,error,question,host,palette);
+    cleanup.push(()=>native.dispose?.());
+    if(fullWindow){native.cover=root.SEBridge.coverEditor(shell,surface);cleanup.push(native.cover.remove);}
+    else{surface.body.append(shell);cleanup.push(()=>shell.remove());}
+    let view,bridge,syncTimer=0,saving=false,diverged=false,idx=0,cycled=false,choice=0,commands=[],symbolPrefix=null,symbols=[],saved=start;
     const dismissed=new Set();
     const showError=(e,notice=false)=>{error.textContent=e||"";error.hidden=!e;error.classList.toggle("notice",notice);};
+    // Uma pergunta por vez, com as duas versões guardadas até a resposta.
+    function ask(text,choices){
+      if(!question.hidden)return;
+      question.replaceChildren(surface.createTextNode(text),...choices.map(([label,action])=>{
+        const b=surface.createElement("button");b.type="button";b.textContent=label;
+        b.onclick=()=>{try{action();question.hidden=true;showError("");}catch(e){showError(e.message);}view.focus();};
+        return b;
+      }));
+      question.hidden=false;
+    }
     const lockComp=new CM.Compartment();
     const stream=CM.StreamLanguage.define({languageData:{commentTokens:{line:"//"},indentOnInput:/^\s*(?:SENAO|FIM)$/i},token(s){
       if(s.eatSpace())return null;
@@ -257,14 +278,17 @@
     function openFunction(call){
       if(!call)return false;
       if(!native.dialog){showError("Diálogo nativo não disponível nesta janela.");return true;}
-      run("dialog",{name:call.name,from:call.from});return true;
+      run("dialog",{name:call.name,from:call.from,end:call.end});return true;
     }
     function selectedFunction(){
       const {from,to}=view.state.selection.main;
-      return callsOf(view.state).find(c=>from>=c.from&&to<=c.to||from===c.from&&to>c.to);
+      const touched=callsOf(view.state).filter(c=>c.from<to&&c.to>from);
+      // Dentro do nome, a chamada inteira (com as internas) ou um trecho que só toca uma. O resto é ambíguo.
+      return touched.find(c=>from>=c.from&&to<=c.to||from===c.from&&to===c.end)||
+        (touched.length===1&&from===touched[0].from&&to<=touched[0].end?touched[0]:undefined);
     }
     // Pela posição na tela, sem depender de qual elemento o CodeMirror desenhou ali.
-    let pressedCall=null,saving=false;
+    let pressedCall=null;
     function callAt(v,e){
       const pos=v.posAtCoords({x:e.clientX,y:e.clientY}),call=pos!==null&&callsOf(v.state).find(c=>pos>=c.from&&pos<=c.to);
       const start=call&&v.coordsAtPos(call.from,1),end=call&&v.coordsAtPos(call.to,-1);
@@ -290,18 +314,28 @@
       if(bridge.busy)return;
       showError("");render();
       saving=action==="save";
+      // Se o SESuite recarregar sem o texto enviado, o rascunho ainda existe.
+      if(saving)keepDraft(view.state.doc.toString());
       const promise=bridge.run(action,arg);render();
       const r=await promise;saving=false;
       if(closed)return;
       if(!r.ok){
         if(r.unconfirmed)return giveBack();
-        showError(r.error);render();view.focus();return;
+        showError(outcome(action,r));watch();render();view.focus();return;
       }
-      // O texto já está no editor original; o resultado do salvamento é informado por ele.
-      if(action==="save")saved=view.state.doc.toString();
+      // Só conta como salvo quando há prova. Com o SESuite real, a prova é a recarga com o mesmo texto.
+      if(action==="save"&&r.status==="confirmed"){saved=view.state.doc.toString();keepDraft(null);}
       if(r.closed){destroy();return;}
-      if(action!=="dialog"&&r.message!==undefined)showError(r.message?"SESuite: "+r.message:"Comando enviado ao SESuite, que não exibiu mensagem.",true);
+      if(action!=="dialog"&&r.status==="answered")showError(outcome(action,r),true);
       render();view.focus();
+    }
+    function outcome(action,{status,error,message}){
+      const said=message?" Mensagem do SESuite: "+message:"";
+      if(error)return error+said;
+      if(status==="refused")return "O SESuite recusou a fórmula."+said;
+      if(status==="cancelled")return "Comando cancelado na confirmação do SESuite."+said;
+      if(status==="unknown")return "Comando enviado, mas o SESuite ainda não respondeu. Confira o resultado antes de repetir.";
+      return action==="save"?"O SESuite respondeu, mas a gravação não foi confirmada. Reabra a regra para conferir."+said:message?"SESuite: "+message:"O SESuite respondeu sem exibir mensagem.";
     }
     // Sem confirmação da representação não há como garantir diálogos e compilação:
     // o código já está no textarea original, então a interface original reassume.
@@ -322,11 +356,16 @@
       if(closed||bridge.busy||view.composing)return false;
       let state="";
       try{state=bridge.pull();}catch(e){showError(e.message);}
-      if(state==="conflict")showError("O editor original mudou enquanto você digitava. Foi mantida a versão do SESuite; Ctrl+Z recupera a sua.");
+      if(bridge.diverged)ask("O texto do SESuite e o da IDE são diferentes. Os dois estão guardados; nada é sincronizado até você escolher.",
+        [["Manter o meu texto",()=>bridge.resolve(true)],["Usar o texto do SESuite",()=>bridge.resolve(false)]]);
+      else if(diverged)question.hidden=true;
+      diverged=bridge.diverged;
       return !!state;
     }
-    function destroy(){
-      if(closed)return;closed=true;clearTimeout(syncTimer);clearInterval(watchTimer);window.removeEventListener("beforeunload",leaving);surfaceWindow.removeEventListener("beforeunload",leaving);window.removeEventListener("pagehide",destroy);view.destroy();removeShell();root.SEIDE.instance=null;
+    function unloading(){
+      const text=view.state.doc.toString();
+      if(text!==saved)keepDraft(text);
+      destroy();
     }
     function leaving(e){if(syncTimer)push();if(!closed&&!saving&&(bridge?.busy||view.state.doc.toString()!==saved)){e.preventDefault();e.returnValue="";}}
     function editorDirty(){return view.state.doc.toString()!==saved;}
@@ -419,6 +458,14 @@
           return true;
         }return false;
       },
+      // Texto de várias linhas inserido pelo navegador (ditado, IME): com a regra rolada, o CodeMirror 6.44
+      // lê o resultado da tela e perde uma quebra de linha fora da área visível. Inserir pelo documento evita isso.
+      beforeinput:(e,v)=>{
+        if(!e.data?.includes("\n")||v.state.readOnly)return false;
+        e.preventDefault();
+        v.dispatch({...v.state.replaceSelection(e.data.replace(/\r\n?/g,"\n")),scrollIntoView:true,userEvent:"input.type"});
+        return true;
+      },
       // mousedown + mouseup: ao posicionar o cursor a linha é redesenhada e o navegador não gera click.
       mousedown:(e,v)=>{
         const plain=e.button===0&&e.detail===1&&!e.altKey&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey;
@@ -431,10 +478,11 @@
     if(native.dialog)extensions.push(FunctionLinks);
     extensions.push(CM.EditorView.updateListener.of(u=>{
       if(!u.docChanged)return;
+      if(error.classList.contains("notice"))showError("");
       clearTimeout(syncTimer);syncTimer=setTimeout(push,300);
     }));
     if(opts.lines)extensions.push(CM.lineNumbers(),CM.highlightActiveLineGutter(),CM.foldGutter());
-    view=new CM.EditorView({state:CM.EditorState.create({doc:start,extensions}),parent:host,root:shadow});
+    view=new CM.EditorView({state:CM.EditorState.create({doc:start,extensions}),parent:host,root:shadow});cleanup.push(()=>view.destroy());
     bridge=new root.SEBridge.Bridge(native,{read:()=>view.state.doc.toString(),write:text=>view.dispatch({changes:difference(view.state.doc.toString(),text),userEvent:"input.native",annotations:CM.isolateHistory.of("full")}),lock:yes=>view.dispatch({effects:lockComp.reconfigure([CM.EditorState.readOnly.of(yes),CM.EditorView.editable.of(!yes)])})});
     function restoreDialogFocus(e){
       if(!e.target.closest?.(".cm-goto-line"))return;
@@ -443,9 +491,11 @@
       queueMicrotask(()=>{if(!closed&&!host.querySelector(".cm-goto-line"))view.focus();});
     }
     for(const event of ["keydown","submit","click"])host.addEventListener(event,restoreDialogFocus);
-    watchTimer=setInterval(watch,500);
+    const watchTimer=setInterval(watch,500);cleanup.push(()=>{clearInterval(watchTimer);clearTimeout(syncTimer);});
     host.addEventListener("focusout",()=>{if(syncTimer)push();});
-    window.addEventListener("beforeunload",leaving);surfaceWindow.addEventListener("beforeunload",leaving);window.addEventListener("pagehide",destroy,{once:true});
+    for(const [target,type,action] of [[window,"beforeunload",leaving],[surfaceWindow,"beforeunload",leaving],[window,"pagehide",unloading]]){
+      target.addEventListener(type,action);cleanup.push(()=>target.removeEventListener(type,action));
+    }
     const processFile=surface.createElement("input");processFile.type="file";processFile.accept=".procx";processFile.hidden=true;container.append(processFile);
     async function importProcess(file){
       if(!file)return;
@@ -496,9 +546,12 @@
     input.addEventListener("input",()=>{choice=0;render();});select.addEventListener("change",()=>{choice=0;render();});
     palette.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();hidePalette();}else if(["ArrowDown","ArrowUp"].includes(e.key)&&e.target===input){e.preventDefault();choice=(choice+(e.key==="ArrowDown"?1:-1)+commands.length)%Math.max(1,commands.length);render();results.children[choice]?.scrollIntoView({block:"nearest"});}else if(e.key==="Enter"&&e.target===input){e.preventDefault();const a=commands[choice];if(a&&!a[3]){hidePalette();a[2]();}}});
     for(const [label,category] of [["Arquivo","Arquivo"],["Editar","Editar"],["Navegar","Navegar"],["Funções",""]]){const b=surface.createElement("button");b.textContent=label;b.onclick=()=>openPalette(category);header.append(b);}
+    if(draft&&root.SEBridge.sameCode(draft,start)){keepDraft(null);showError("O SESuite recarregou a regra com o texto enviado.",true);}
+    else if(draft)ask("O SESuite recarregou a regra sem o seu último texto.",
+      [["Recuperar o meu texto",()=>{view.dispatch({changes:difference(view.state.doc.toString(),draft),annotations:CM.isolateHistory.of("full")});keepDraft(null);}],["Descartar",()=>keepDraft(null)]]);
     view.focus();
     const instance={view,bridge,run,destroy,openPalette,editorDirty,config:opts,importProcess,importForm,setCatalog,onFailure:null};root.SEIDE.instance=instance;return instance;
-    }catch(e){clearInterval(watchTimer);removeShell();throw e;}
+    }catch(e){destroy();throw e;}
   }
   root.SEIDE={mount,config,defaults,editorTheme,blockSnippet,indentGenerated,formatIndent,indentAt,allOccurrences,instance:null};
 })(globalThis);

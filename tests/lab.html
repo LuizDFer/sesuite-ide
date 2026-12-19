@@ -27,7 +27,7 @@ window.lab=lab;
 const native=SEBridge.nativeTextarea(textarea);
 const originalWrite=native.write;
 native.write=code=>originalWrite(lab.truncate?code.slice(0,-1):code);
-native.save=async close=>{lab.saveCount++;await new Promise(r=>setTimeout(r,lab.delay));if(lab.fail)return {ok:false,error:"Servidor simulado indisponível."};lab.stored=textarea.value;return {ok:true,closed:close};};
+native.save=async close=>{lab.saveCount++;await new Promise(r=>setTimeout(r,lab.delay));if(lab.fail)return {ok:false,error:"Servidor simulado indisponível."};lab.stored=textarea.value;return {ok:true,status:'confirmed',closed:close};};
 native.validate=async()=>{await new Promise(r=>setTimeout(r,lab.delay));return {ok:!lab.fail,error:"Compilador simulado recusou."};};
 native.dialog=async ({from,name})=>{
   const text=textarea.value, end=text.indexOf(")",from)+1;

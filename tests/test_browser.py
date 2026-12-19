@@ -304,6 +304,22 @@ with sync_playwright() as p:
     print(f"Local 5000 lines, dispatch + next frame p95={timings[47]:.2f} ms; max={timings[-1]:.2f} ms")
     ok("5000 lines")
     set_text("final");press("Control+Shift+S");page.wait_for_function("!SEIDE.instance");assert page.evaluate("lab.stored")=="final";ok("save and exit")
+    # Falha em cada etapa da montagem: nada sobra na página e o original continua utilizável.
+    result=page.evaluate("""()=>{
+      const source=document.getElementById('formula'),out=[],alive=new Set(),set=window.setInterval,clear=window.clearInterval;
+      window.setInterval=(...a)=>{const id=set(...a);alive.add(id);return id;};window.clearInterval=id=>{alive.delete(id);clear(id);};
+      const CM=SECodeMirror,fail=function(){throw Error('falha proposital')};
+      const stages=[[HTMLElement.prototype,'showPopover'],[CM.EditorState,'create'],[SEBridge,'Bridge'],[CM.EditorView.prototype,'focus'],null];
+      for(const stage of stages){
+        const old=stage&&stage[0][stage[1]];if(stage)stage[0][stage[1]]=fail;
+        let message='';try{SEIDE.mount(source,{fullWindow:true}).destroy();}catch(e){message=e.message;}
+        if(stage)stage[0][stage[1]]=old;
+        const r=source.getBoundingClientRect();
+        out.push([message,document.querySelectorAll('.seide,.seide-cover').length,alive.size,SEIDE.instance,document.elementFromPoint(r.x+9,r.y+9)===source]);
+      }
+      window.setInterval=set;window.clearInterval=clear;return out;}""")
+    assert result==[["falha proposital",0,0,None,True]]*4+[["",0,0,None,True]],result
+    ok("mount failure at every stage restores the original editor")
     # Sem comandos nativos: salvar é bloqueado, mas o texto continua sincronizado.
     page.evaluate("SEIDE.mount(document.getElementById('formula'))")
     set_text("rascunho local")
