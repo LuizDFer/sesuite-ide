@@ -83,6 +83,17 @@ test("conditional variables, aliases and unknown type remain conservative",()=>{
   const vars=L.indexSymbols("ativ = ATIVIDADE('Identificador')\nSE(VERDADEIRO)\nx = HOJE()\nFIM\netapa = ativ\n");
   a.ok(vars.some(v=>v.name==="etapa"&&v.mode==="identificador"));a.ok(!vars.some(v=>v.name==="x"));
 });
+test("a complete keyword is never replaced by a longer function",()=>{
+  const sug=line=>L.suggest(line,cat,[]).values;
+  a.deepEqual(sug("SE(a = 1 E"),[]);
+  a.deepEqual(sug("SE(a = 1 e"),[]);
+  a.deepEqual(sug("SE(a = 1 OU"),[]);
+  a.deepEqual(sug("x = VERDADEIRO"),[]);
+  a.ok(sug("SE(a = 1 EX").includes("EXECUTESCRIPT"));
+  a.ok(sug("SEN").includes("SENAO"));
+  a.ok(sug("SE").includes("SENAO"));
+  a.ok(sug("x = VERD").includes("VERDADEIRO"));
+});
 test("a fully typed variable is never replaced by a function",()=>{
   const sug=(line,vars)=>L.suggest(line,cat,vars).values;
   a.deepEqual(sug("x = ativ",["ativ"]),[]);

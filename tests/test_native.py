@@ -719,23 +719,27 @@ def painel_sem_popup_aguarda_e_campo_original_retoma(page):
 
 
 def ctrl_k_rapido_em_pagina_pesada(page):
-    # 32 mil elementos na página: cada tecla na linha de comandos continua imediata.
-    lab.reset()
-    page.goto(lab.url(heavy=8000))
-    page.locator(".cm-content").wait_for(timeout=15000)
-    assert page.locator("#pesado *").count() == 32000
-    page.evaluate("""()=>{window.__teclas=[];new PerformanceObserver(l=>{for(const e of l.getEntries())if(['keydown','keypress','input'].includes(e.name))__teclas.push(e.duration)}).observe({type:'event',durationThreshold:16})}""")
-    page.locator(".cm-content").click()
-    page.keyboard.press("Control+k")
-    for ch in "verificar":
-        page.keyboard.press(ch)
-        page.wait_for_timeout(100)
-    page.wait_for_timeout(500)
-    worst = max(page.evaluate("__teclas") or [0])
-    assert worst < 100, f"tecla mais lenta: {worst} ms"
-    assert page.locator(".options [aria-selected=true]", has_text="verificar erros").count() == 1
-    assert page.locator(".options [aria-selected=true][aria-disabled=false]").count() == 1
-    page.keyboard.press("Escape")
+    # 32 mil elementos na página: cada tecla na linha de comandos custa o mesmo que numa página
+    # leve medida na mesma execução (limite relativo, para não depender da velocidade da máquina).
+    # Mede o processamento da tecla, não a duração total, que inclui espera por GC e outras tarefas.
+    def pior_tecla(heavy):
+        lab.reset()
+        page.goto(lab.url(heavy=heavy))
+        page.locator(".cm-content").wait_for(timeout=15000)
+        assert page.locator("#pesado *").count() == 4 * heavy
+        page.evaluate("""()=>{window.__teclas=[];new PerformanceObserver(l=>{for(const e of l.getEntries())if(['keydown','keypress','input'].includes(e.name))__teclas.push(e.processingEnd-e.processingStart)}).observe({type:'event',durationThreshold:16})}""")
+        page.locator(".cm-content").click()
+        page.keyboard.press("Control+k")
+        for ch in "verificar":
+            page.keyboard.press(ch)
+            page.wait_for_timeout(100)
+        page.wait_for_timeout(500)
+        assert page.locator(".options [aria-selected=true]", has_text="verificar erros").count() == 1
+        assert page.locator(".options [aria-selected=true][aria-disabled=false]").count() == 1
+        page.keyboard.press("Escape")
+        return max(page.evaluate("__teclas") or [0])
+    leve, pesada = pior_tecla(0), pior_tecla(8000)
+    assert pesada < max(50, 4 * leve), f"tecla mais lenta: {pesada:.0f} ms na página pesada, {leve:.0f} ms na leve"
 
 
 REGRESSIONS = [espaco_em_literal_nao_confirma, regra_vazia_desatualizada_nao_salva, divergencia_guarda_as_duas_versoes,

@@ -340,6 +340,9 @@
     const prefix=m[0],hasCall=/^\s*\(/.test(after);
     // Variável já digitada por inteiro: não oferecer nada que a substitua.
     if([...names(variables),...assigned].some(v=>equal(v,prefix)))return none();
+    // Palavra-chave completa (E, OU, FIM...) também não é trocada por uma função mais longa.
+    // SE fica de fora: continua oferecendo o bloco e SENAO.
+    if(words.some(v=>v!=="SE"&&equal(v,prefix)))return none();
     const values=filter([...names(variables),...Object.keys(definitions),...words],prefix,true)
       .filter(v=>!equal(v,prefix)||(definitions[v]&&!hasCall))
       .sort((a,b)=>Number(equal(b,prefix))-Number(equal(a,prefix)));
