@@ -26,22 +26,33 @@
     return {text:indent+"SE()\n"+indent+"    \n"+indent+"FIM",cursor:indent.length+3};
   }
   const indentGenerated=(text,indent)=>text.split("\n").map(line=>line?indent+line:"").join("\n");
-  function formatIndent(text){
-    let depth=0, quote="", parens=0;
-    return text.split("\n").map(line=>{
-      const content=line.trimStart(), continued=parens>0, wasQuoted=!!quote;
-      const block=continued||wasQuoted?"":blockType(content);
-      if(block==="FIM"||block==="SENAO")depth=Math.max(0,depth-1);
-      const formatted=wasQuoted||!content?line:" ".repeat((depth+(continued?1:0))*4)+content;
-      if(block==="SE"||block==="SENAO")depth++;
-      for(let i=0;i<content.length;i++){
-        const c=content[i],next=content[i+1];
-        if(quote){if(c==="\\"&&(next===quote||next==="\\")){i++;continue;}if(c===quote){if(next===quote)i++;else quote="";}continue;}
-        if(c==="/"&&next==="/")break;
-        if(c==="'"||c==='"')quote=c;
-        else if(c==="(")parens++;
-        else if(c===")")parens=Math.max(0,parens-1);
+  // Saldo de SE/FIM da linha, fora de textos, comentários e parênteses.
+  function scanBlocks(text,state={quote:"",parens:0}){
+    let {quote,parens}=state,net=0;
+    for(let i=0;i<text.length;i++){
+      const c=text[i],next=text[i+1];
+      if(quote){if(c==="\\"&&(next===quote||next==="\\")){i++;continue;}if(c===quote){if(next===quote)i++;else quote="";}continue;}
+      if(c==="/"&&next==="/")break;
+      if(c==="'"||c==='"')quote=c;
+      else if(c==="(")parens++;
+      else if(c===")")parens=Math.max(0,parens-1);
+      else if(/\w/.test(c)){
+        const word=/^\w+/.exec(text.slice(i))[0];
+        if(!parens){const block=blockType(text.slice(i));if(block==="SE")net++;else if(block==="FIM")net--;}
+        i+=word.length-1;
       }
+    }
+    return {net,quote,parens};
+  }
+  function formatIndent(text){
+    let depth=0, state={quote:"",parens:0};
+    return text.split("\n").map(line=>{
+      const content=line.trimStart(), continued=state.parens>0, wasQuoted=!!state.quote;
+      const block=continued||wasQuoted?"":blockType(content);
+      const own=Math.max(0,depth-(block==="FIM"||block==="SENAO"?1:0));
+      const formatted=wasQuoted||!content?line:" ".repeat((own+(continued?1:0))*4)+content;
+      state=scanBlocks(content,state);
+      depth=Math.max(0,depth+state.net);
       return formatted;
     }).join("\n");
   }
@@ -51,7 +62,8 @@
     let prev=ctx.lineAt(line.from-1);
     while(!prev.text.trim()&&prev.from>0)prev=ctx.lineAt(prev.from-1);
     const top=blockType(prev.text),current=blockType(line.text);
-    return Math.max(0,ctx.lineIndent(prev.from)+(["SE","SENAO"].includes(top)?4:0)-(["FIM","SENAO"].includes(current)?4:0));
+    const opened=scanBlocks(prev.text).net+(["FIM","SENAO"].includes(top)?1:0);
+    return Math.max(0,ctx.lineIndent(prev.from)+opened*4-(["FIM","SENAO"].includes(current)?4:0));
   }
   function allOccurrences(v){
     const state=v.state,main=state.selection.main;
@@ -197,7 +209,7 @@
     cleanup.push(()=>native.dispose?.());
     if(fullWindow){native.cover=root.SEBridge.coverEditor(shell,surface);cleanup.push(native.cover.remove);}
     else{surface.body.append(shell);cleanup.push(()=>shell.remove());}
-    let view,bridge,syncTimer=0,saving=false,diverged=false,recovering=false,idx=0,cycled=false,choice=-1,found=[],symbolPrefix=null,symbols=[],saved=start;
+    let view,bridge,syncTimer=0,saving=false,diverged=false,recovering=false,idx=0,cycled=false,choice=-1,found=[],symbolPrefix=null,symbols=[],assigned=[],saved=start;
     const dismissed=new Set();
     const showError=(e,notice=false)=>{error.textContent=e||"";error.hidden=!e;error.classList.toggle("notice",notice);};
     // Uma pergunta por vez, com as duas versões guardadas até a resposta.
@@ -225,8 +237,8 @@
       const sel=state.selection.main,line=state.doc.lineAt(sel.head),rel=sel.head-line.from;
       if(!opts.autocomplete||!sel.empty||state.selection.ranges.length!==1||view?.composing||state.readOnly||bridge?.busy||view&&!view.hasFocus||(!manual&&dismissed.has(sel.head)))return {values:[],prefix:""};
       const prefixText=state.doc.sliceString(0,line.from);
-      if(prefixText!==symbolPrefix){symbolPrefix=prefixText;symbols=L.indexSymbols(prefixText);}
-      const proposal=L.suggest(line.text,catalog,symbols,rel);
+      if(prefixText!==symbolPrefix){symbolPrefix=prefixText;symbols=L.indexSymbols(prefixText);assigned=L.assignedNames(prefixText);}
+      const proposal=L.suggest(line.text,catalog,symbols,rel,assigned);
       if(opts.snippets&&rel===line.length&&/^[ \t]*S(?:E)?$/i.test(line.text)){
         const indent=leading(line.text),prefix=line.text.slice(indent.length);
         const values=["SE",...proposal.values.filter(v=>v!=="SE")];

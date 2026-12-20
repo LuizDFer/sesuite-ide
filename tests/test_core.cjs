@@ -356,3 +356,13 @@ test("gzip Java string PROCX parser verifies complete bytes and revision, no obj
   a.throws(()=>C.decodeProcx(raw.subarray(0,-1)),/truncado/);
   await a.rejects(C.readProcessFile(file,"wrong"),/revisão/);
 });
+test("SE and FIM on one line keep the following indentation",()=>{
+  for(const t of ["SE(a = 1) x = 2 FIM\ny = 3","SE(a) x = 1 SENAO x = 2 FIM\ny = 3","SE(a) SE(b) x = 1 FIM FIM\ny = 3",
+    "SE(a)\n    SE(b) x = 1 FIM\n    y = 2\nSENAO\n    y = 3\nFIM\nz = 1"])a.equal(IDE.formatIndent(t),t);
+  for(const l of ["SE(a) x = 'FIM'","SE(a) // FIM","SE(a) FIM_x = 1","SE(a) x = F('b';FIM)"])
+    a.equal(IDE.formatIndent(l+"\ny = 1\nFIM\nz = 1"),l+"\n    y = 1\nFIM\nz = 1");
+  const at=prev=>{const first={from:0,text:prev},next={from:prev.length+1,text:""};
+    return IDE.indentAt({lineAt:p=>p>prev.length?next:first,lineIndent:()=>prev.match(/^ */)[0].length},next.from);};
+  a.equal(at("SE(a) x = 1 FIM"),0);a.equal(at("    SE(a) x = 1 FIM"),4);
+  a.equal(at("SE(a)"),4);a.equal(at("SENAO"),4);a.equal(at("FIM"),0);
+});

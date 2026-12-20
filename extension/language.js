@@ -102,6 +102,8 @@
     }
     return [...vars.values()].reverse();
   }
+  // Todo nome já atribuído, inclusive só dentro de um SE (que indexSymbols omite por ser incerto).
+  const assignedNames=text=>[...new Set([...text.matchAll(/^[ \t]*([A-Za-z_]\w*)[ \t]*=/gm)].map(m=>m[1]))];
   const names=vars=>vars.map(v=>typeof v==="string"?v:v.name);
   function activitySuggestion(line,cat,vars,pos,lex){
     if(!cat?.activities?.length)return null;
@@ -293,7 +295,7 @@
     const norm=x=>String(x||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
     return all.some(x=>[x.id,x.column,x.reference].some(k=>equal(k,v))&&[x.id,x.label,x.column,x.reference].some(k=>norm(k).startsWith(norm(prefix))));
   }
-  function suggest(line,cat,variables=[],pos=line.length){
+  function suggest(line,cat,variables=[],pos=line.length,assigned=[]){
     const lex=scan(line);
     if(pos>lex.comment)return none();
     const activity=activitySuggestion(line,cat,variables,pos,lex);
@@ -336,6 +338,8 @@
     const m=/[A-Za-z_][A-Za-z0-9_]*$/.exec(before);
     if(!m)return none();
     const prefix=m[0],hasCall=/^\s*\(/.test(after);
+    // Variável já digitada por inteiro: não oferecer nada que a substitua.
+    if([...names(variables),...assigned].some(v=>equal(v,prefix)))return none();
     const values=filter([...names(variables),...Object.keys(definitions),...words],prefix,true)
       .filter(v=>!equal(v,prefix)||(definitions[v]&&!hasCall))
       .sort((a,b)=>Number(equal(b,prefix))-Number(equal(a,prefix)));
@@ -384,6 +388,6 @@
     }
     return {from,to,insert:value,cursor};
   }
-  root.SELanguage={definitions,words,calls,openLiteral,indexSymbols,suggest,template,context,move,ghost,accept,description,actionPresets};
+  root.SELanguage={definitions,words,calls,openLiteral,indexSymbols,assignedNames,suggest,template,context,move,ghost,accept,description,actionPresets};
   if(typeof module!=="undefined")module.exports=root.SELanguage;
 })(globalThis);
