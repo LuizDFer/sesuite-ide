@@ -278,6 +278,36 @@ test("command search ignores case and accents, ranks prefix first and keeps regi
   a.deepEqual(names("zzz"),[]);
   a.equal(names("  ").length,list.length);
 });
+test("theme font: only installed font names, Consolas by default, no CSS injection",()=>{
+  a.equal(IDE.config({}).fontFamily,"Consolas");
+  a.equal(IDE.config({background:"#101010"}).fontFamily,"Consolas");
+  a.equal(IDE.config({fontFamily:"JetBrains Mono, Consolas"}).fontFamily,'"JetBrains Mono",Consolas');
+  a.equal(IDE.config({fontFamily:"'Fira Code'"}).fontFamily,'"Fira Code"');
+  for(const bad of ["url(https://x/f.woff)","Consolas;color:red","a{b}","@font-face","x\\y","",42,null,"a,b,c,d,e,f,g"])
+    a.equal(IDE.config({fontFamily:bad}).fontFamily,"Consolas",String(bad));
+  const custom=IDE.editorTheme(IDE.config({fontFamily:"Iosevka"}))[".cm-scroller"].fontFamily;
+  a.ok(custom.startsWith("Iosevka,")&&custom.includes("Consolas")&&custom.endsWith("monospace"),custom);
+  a.ok(IDE.editorTheme(IDE.defaults)[".cm-scroller"].fontFamily.startsWith("Consolas,"));
+});
+test("line height is a whole number of pixels for every font size",()=>{
+  for(let size=11;size<=25;size++){
+    const h=IDE.editorTheme(IDE.config({fontSize:size}))[".cm-scroller"].lineHeight;
+    a.match(h,/^\d+px$/);a.ok(parseInt(h)>=size*1.4&&parseInt(h)<=size*1.5,h);
+  }
+  a.equal(IDE.editorTheme(IDE.defaults)[".cm-scroller"].lineHeight,"20px");
+});
+test("indent guides are optional and old themes keep them on",()=>{
+  a.equal(IDE.config({}).indentGuides,true);
+  a.equal(IDE.config({indentGuides:false}).indentGuides,false);
+  a.equal(IDE.config({indentGuides:"no"}).indentGuides,true);
+});
+test("line numbers are lighter than the theme gutter, active line keeps theme text",()=>{
+  for(const cfg of [IDE.defaults,IDE.config({gutter:"#808080",foreground:"#ffffff",background:"#000000"})]){
+    const t=IDE.editorTheme(cfg),lum=h=>[1,3,5].reduce((n,i)=>n+parseInt(h.slice(i,i+2),16),0);
+    a.ok(lum(t[".cm-gutters"].color)>lum(cfg.gutter));
+    a.equal(t[".cm-activeLineGutter"].color,cfg.foreground);
+  }
+});
 test("default theme is Dracula and older exported themes still import",()=>{
   const dracula=require("../themes/dracula.json");
   a.deepEqual(IDE.config({}),dracula);

@@ -14,6 +14,8 @@
   "match": "#3a3d4b",
   "matchActive": "#5b5e70",
   "fontSize": 14,
+  "fontFamily": "Consolas",
+  "indentGuides": true,
   "lines": true,
   "autocomplete": true,
   "snippets": true,

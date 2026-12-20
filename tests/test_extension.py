@@ -3,6 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
 from urllib.parse import urlsplit
 import json
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 from browser_support import extension_context
 
@@ -144,3 +145,24 @@ with sync_playwright() as p, extension_context(p, authorize=base) as (ctx, worke
     page.wait_for_timeout(500)
     assert page.locator(".seide-cover").count() == 0
     print("PASS desativar remove o registro e volta ao modo manual", flush=True)
+
+# 3. Tema por JSON nas opções: fonte e guias de indentação sobrevivem a importar, salvar e exportar.
+with sync_playwright() as p, extension_context(p) as (ctx, worker):
+    options = ctx.new_page()
+    options.goto("chrome-extension://" + worker.url.split("/")[2] + "/options.html")
+    theme = json.loads((Path(__file__).resolve().parents[1] / "themes/dracula.json").read_text())
+    custom = {**theme, "fontFamily": "JetBrains Mono, Consolas", "indentGuides": False}
+    options.locator("#file").set_input_files(files=[{"name": "tema.json", "mimeType": "application/json", "buffer": json.dumps(custom).encode()}])
+    options.locator("#status", has_text="Tema importado").wait_for()
+    assert options.locator("#fontFamily").input_value() == "JetBrains Mono, Consolas"
+    assert not options.locator("#indentGuides").is_checked()
+    options.get_by_role("button", name="Salvar", exact=True).click()
+    options.locator("#status", has_text="Preferências salvas").wait_for()
+    saved = worker.evaluate("chrome.storage.local.get('settings').then(x=>x.settings)")
+    assert saved["fontFamily"] == "JetBrains Mono, Consolas" and saved["indentGuides"] is False, saved
+    # Tema antigo, sem as chaves novas: volta ao padrão (Consolas, guias ligadas).
+    old = {k: v for k, v in theme.items() if k not in ("fontFamily", "indentGuides")}
+    options.locator("#file").set_input_files(files=[{"name": "antigo.json", "mimeType": "application/json", "buffer": json.dumps(old).encode()}])
+    options.locator("#status", has_text="Tema importado").wait_for()
+    assert options.locator("#fontFamily").input_value() == "Consolas" and options.locator("#indentGuides").is_checked()
+    print("PASS fonte e guias do tema JSON nas opções; tema antigo mantém o padrão", flush=True)

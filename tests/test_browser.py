@@ -56,6 +56,24 @@ with sync_playwright() as p:
         assert css(nav.locator('button[type=submit]'),"backgroundImage")=="none"
         press("Escape")
         ok("fold, search and goto line theme "+("Dracula" if theme else "default"))
+    # Guias de indentação: um nível a cada 4 espaços, linhas em branco do bloco continuam a guia.
+    page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog})")
+    set_text("SE(a = 1)\n    x = 1\n\n    SE(b = 2)\n        y = 2\n    FIM\nFIM\n\nz = 3")
+    levels=page.evaluate("[...document.querySelector('.seide').shadowRoot.querySelectorAll('.cm-line')].map(l=>l.classList.contains('guides')?Number(l.style.getPropertyValue('--guides')):0)")
+    assert levels==[0,1,1,1,2,1,0,0,0],levels
+    assert page.evaluate("getComputedStyle(document.querySelector('.seide').shadowRoot.querySelector('.cm-line.guides'),'::before').width")!="auto"
+    marker=page.locator('.cm-foldGutter span[title="Recolher bloco"]').first
+    assert marker.inner_text()=="",marker.inner_text()
+    marker.click();collapsed=page.locator('.cm-foldGutter span[title="Expandir bloco"]').locator("visible=true")
+    assert collapsed.count()==1 and css(collapsed,"color")==rgb(page.evaluate("SEIDE.instance.config.foreground"))
+    collapsed.click();assert source().count("\n")==8
+    page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog,settings:{indentGuides:false,fontFamily:'DejaVu Serif Mono, Consolas'}})")
+    set_text("SE(a = 1)\n    x = 1\nFIM")
+    assert page.locator(".cm-line.guides").count()==0
+    font=css(page.locator(".cm-scroller"),"fontFamily")
+    assert font.startswith('"DejaVu Serif Mono", Consolas'),font
+    assert css(page.locator(".cm-scroller"),"lineHeight")=="20px"
+    ok("indent guides, CSS fold markers, optional guides and theme font")
     page.evaluate("SEIDE.instance.destroy();SEIDE.mount(document.getElementById('formula'),{native,catalog:lab.catalog})")
     set_text("SE")
     assert ghost.inner_text()=="()\n    \nFIM",repr(ghost.inner_text())
