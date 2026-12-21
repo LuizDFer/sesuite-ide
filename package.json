@@ -1,7 +1,7 @@
 {
   "name": "sesuite-ide",
-  "version": "0.7.0",
-  "description": "Laboratório local da SESuite IDE",
+  "version": "0.8.0",
+  "description": "SESuite IDE: editor CodeMirror sobre o editor de regras do SESuite",
   "scripts": {
     "build": "esbuild src/codemirror.js --bundle --minify --outfile=extension/codemirror.js",
     "test": "node --test tests/test_core.cjs tests/test_catalog.cjs tests/test_language.cjs tests/test_capture.cjs tests/test_activation.cjs"

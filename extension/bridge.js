@@ -144,8 +144,8 @@
   }
   // Cobertura não modal. showModal() deixaria inerte todo o editor original, inclusive
   // os diálogos dele; popover manual fica na mesma camada superior sem bloquear nada.
-  function coverEditor(shell, doc) {
-    const frame = doc.createElement("div");
+  function coverEditor(shell, doc, background = "#282a36") {
+    const frame = doc.createElement("div"), win = doc.defaultView;
     frame.className = "seide-cover";
     frame.popover = "manual";
     // "all" isola a cobertura dos estilos da aplicação; inset sem largura fixa acompanha
@@ -159,13 +159,54 @@
     // Teclas digitadas na IDE não disparam atalhos do documento original.
     for (const type of ["keydown", "keypress", "keyup", "input", "paste", "cut", "copy"])
       frame.addEventListener(type, e => e.stopPropagation());
+    // Diálogo interno aberto: a IDE some, o fundo do tema fica, e um recorte do tamanho de cada
+    // diálogo deixa o original aparecer e receber cliques. Nada muda no documento do SESuite.
+    let dialogs = null, onBackground = null, frameId = 0;
+    const box = el => {
+      const r = el.getBoundingClientRect();
+      let x = r.left, y = r.top;
+      for (let w = el.ownerDocument.defaultView; w.document !== doc; w = w.parent) {
+        const host = w.frameElement; // Documento acima da cobertura: já aparece por cima dela.
+        if (!host || w === w.parent) return null;
+        const f = host.getBoundingClientRect();
+        x += f.left + host.clientLeft; y += f.top + host.clientTop;
+      }
+      return r.width && r.height ? [x, y, r.width, r.height].map(Math.round) : null;
+    };
+    const cut = () => {
+      frameId = 0;
+      if (!dialogs) return;
+      let path = `M0 0H${win.innerWidth}V${win.innerHeight}H0Z`;
+      try { for (const el of dialogs()) { const b = el.isConnected && box(el); if (b) path += `M${b[0]} ${b[1]}h${b[2]}v${b[3]}h${-b[2]}Z`; } } catch {}
+      frame.style.setProperty("clip-path", `path(evenodd,"${path}")`, "important");
+      frameId = win.requestAnimationFrame(cut);
+    };
+    frame.addEventListener("pointerdown", e => { if (e.target === frame) onBackground?.(); });
     const show = yes => {
       frame.style.setProperty("display", yes ? "block" : "none", "important");
       if (frame.matches(":popover-open") !== yes) yes ? frame.showPopover() : frame.hidePopover();
     };
+    const normal = () => {
+      dialogs = onBackground = null;
+      if (frameId) win.cancelAnimationFrame(frameId);
+      frameId = 0;
+      for (const key of ["clip-path", "background-color"]) frame.style.removeProperty(key);
+      shell.style.setProperty("visibility", "visible", "important");
+    };
     (doc.body?.tagName === "BODY" ? doc.body : doc.documentElement).append(frame);
     try { show(true); } catch (e) { frame.remove(); throw e; }
-    return {remove: () => frame.remove(), hide: () => show(false), show: () => show(true)};
+    return {
+      remove: () => { normal(); frame.remove(); },
+      show: () => { normal(); show(true); },
+      // list: diálogos abertos agora; click: o fundo foi clicado (forma de voltar à IDE).
+      reveal(list, click) {
+        dialogs = list; onBackground = click;
+        frame.style.setProperty("background-color", background, "important");
+        shell.style.setProperty("visibility", "hidden", "important");
+        show(true);
+        if (!frameId) cut();
+      }
+    };
   }
 
   // Leitura da representação nativa
@@ -455,9 +496,10 @@
           const alive = page("poll").alive;
           if (alive && !beside) beside = new Set(scan());
           else if (!alive && beside) { for (const x of beside) known.add(x); open = open.filter(x => !known.has(x)); beside = null; }
-          // A janela interna ficaria atrás da IDE: sai da frente até ela fechar.
+          // A janela interna ficaria atrás da IDE: a IDE dá lugar ao fundo do tema e ao diálogo até ele fechar.
+          // Clicar no fundo (antes, no campo original) volta à IDE.
           if (scan().length && !hidden) {
-            hidden = true; api.cover?.hide();
+            hidden = true; api.cover?.reveal(() => open, resume);
             field.addEventListener("pointerdown", resume, {once: true});
           }
           const now = text.read(); // Interrompe se o editor original foi fechado.

@@ -21,6 +21,9 @@ def ok(name):
     print("PASS", name, flush=True)
 
 
+VEU = "()=>getComputedStyle(document.documentElement,'::after').content"
+
+
 def editor_frame(page):
     return next(f for f in page.frames if "editor_frame.php" in f.url)
 
@@ -133,7 +136,7 @@ def dialogos(page):
     click_call(page, 0)
     frame.locator("#value").wait_for(timeout=6000)
     assert frame.locator("#value").input_value() == "ACAOGRUPO('fdCadastro';'Ocultar';'')"
-    page.locator(".seide-cover").wait_for(state="hidden", timeout=1000)
+    fundo_e_dialogo(page, frame.locator("#value"))
     frame.locator("#value").fill("ACAOGRUPO('fdMovido';'Exibir';'')")
     frame.locator("#ok").click()
     page.locator(".cm-content").wait_for()
@@ -204,6 +207,7 @@ def falhas(page):
         page.wait_for_timeout(4200)
         assert page.locator(".seide-cover").count() == 0
         assert editor_frame(page).evaluate("area().value") == code
+        assert editor_frame(page).evaluate(VEU) == "none", "fundo da abertura ficou sobre o original"
         ok(name)
     preserved("sem botão Salvar identificado: editor original mantido", nosave=1)
 
@@ -471,7 +475,7 @@ def dialogo_em_iframe_e_reutilizado(page):
         for n, button in ((1, "#no"), (4, "#ok")):
             click_call(page, n)
             box.locator("#value").wait_for()
-            page.locator(".seide-cover").wait_for(state="hidden", timeout=2000)
+            fundo_e_dialogo(page, box.locator("#value"))
             if button == "#ok":
                 box.locator("#value").fill("ACAOGRUPO('fdNovo';'Exibir';'')")
             box.locator(button).click()
@@ -641,6 +645,18 @@ def insercao_multilinha_preserva_quebras(page):
     wait_native(frame, code + "\nabc\ndef")
 
 
+FUNDO = """([x,y,bg])=>{const c=document.querySelector('.seide-cover'),at=(x,y)=>document.elementFromPoint(x,y);
+  return !!c&&c.matches(':popover-open')&&getComputedStyle(c.firstElementChild).visibility==='hidden'&&getComputedStyle(c).backgroundColor===bg&&
+    !at(x,y)?.closest('.seide-cover')&&!!at(innerWidth-4,innerHeight-4)?.closest('.seide-cover')}"""
+
+
+def fundo_e_dialogo(page, control):
+    # Diálogo interno aberto: só o fundo do tema e o diálogo original, clicável pelo recorte.
+    b = control.bounding_box()
+    page.wait_for_function(FUNDO, arg=[b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, "rgb(40, 42, 54)"], timeout=3000)
+    assert page.locator(".cm-content[contenteditable=true]").count() == 0
+
+
 NOVO = "ACAOGRUPO('fdNovo';'Exibir';'')"
 LINES = CODE.split("\n")
 
@@ -653,6 +669,7 @@ def com_novo():
 
 def ide_de_volta(page, text):
     page.locator(".seide-cover").wait_for(state="visible", timeout=6000)
+    page.wait_for_function("()=>getComputedStyle(document.querySelector('.seide-cover').firstElementChild).visibility==='visible'", timeout=6000)
     wait_editable(page)
     wait_ide(page, text)
 
@@ -685,7 +702,7 @@ def dialogo_interno_aberto_por_muito_tempo(page):
     click_call(page, 1)
     frame.locator("#inner #value").wait_for(timeout=6000)
     page.wait_for_timeout(8000)
-    assert not page.locator(".seide-cover").is_visible() and page.locator(".cm-content[contenteditable=true]").count() == 0
+    fundo_e_dialogo(page, frame.locator("#inner #value"))
     frame.locator("#inner #value").fill(NOVO)
     frame.locator("#ok").click()
     ide_de_volta(page, com_novo())
@@ -700,20 +717,21 @@ def confirmacao_depois_do_popup_e_esperada(page):
     close_popup(info.value, "#ok")
     frame.locator("#confirmar").wait_for()
     page.wait_for_timeout(3000)
-    assert not page.locator(".seide-cover").is_visible() and page.locator(".cm-content[contenteditable=true]").count() == 0
+    fundo_e_dialogo(page, frame.locator("#sim"))
     frame.locator("#sim").click()
     ide_de_volta(page, com_novo())
 
 
-def painel_sem_popup_aguarda_e_campo_original_retoma(page):
+def painel_sem_popup_aguarda_e_fundo_retoma(page):
     # Sem popup, um painel com botões não se distingue de um diálogo interno: a IDE espera.
-    # Clicar no campo original continua sendo a forma de voltar.
+    # Clicar no fundo do tema (onde antes ficava o campo original) é a forma de voltar.
     frame = open_ide(page, dialog="panel")
     click_call(page, 1)
     frame.locator("#panel").wait_for()
     page.wait_for_timeout(3000)
-    assert not page.locator(".seide-cover").is_visible()
-    frame.locator("#preEditor_tx").click()
+    fundo_e_dialogo(page, frame.locator("#hidePanel"))
+    size = page.viewport_size
+    page.mouse.click(size["width"] - 4, size["height"] - 4)
     ide_de_volta(page, CODE)
     assert frame.evaluate("opened") == [1]
 
@@ -742,6 +760,18 @@ def ctrl_k_rapido_em_pagina_pesada(page):
     assert pesada < max(50, 4 * leve), f"tecla mais lenta: {pesada:.0f} ms na página pesada, {leve:.0f} ms na leve"
 
 
+def fundo_durante_a_abertura(page):
+    # Carregamento lento: até a IDE assumir só aparece o fundo do tema, sem o editor original.
+    lab.reset(CODE)
+    page.goto(lab.url(slow=2500), wait_until="domcontentloaded")
+    frame = editor_frame(page)
+    frame.wait_for_function("()=>{const s=getComputedStyle(document.documentElement,'::after');return s.content!=='none'&&s.backgroundColor==='rgb(40, 42, 54)'&&s.position==='fixed'&&s.pointerEvents==='none'}", timeout=2000)
+    assert page.locator(".seide-cover").count() == 0
+    page.locator(".cm-content").wait_for(timeout=12000)
+    frame.wait_for_function(VEU + "==='none'", timeout=2000)
+    wait_editable(page)
+
+
 REGRESSIONS = [espaco_em_literal_nao_confirma, regra_vazia_desatualizada_nao_salva, divergencia_guarda_as_duas_versoes,
     dialogo_com_estrago_parcial, textarea_substituido, recarga_isolada_devolve_o_rascunho, salvar_recusado, salvar_cancelado,
     salvar_sem_resposta, salvar_demorado, salvar_recarrega_sem_o_texto, uma_acao_por_clique, selecao_multipla_nao_abre,
@@ -750,7 +780,8 @@ REGRESSIONS = [espaco_em_literal_nao_confirma, regra_vazia_desatualizada_nao_sal
     janela_independente_e_aplicacao_em_volta, digitar_e_desfazer_nao_fecha_a_ide, insercao_multilinha_preserva_quebras,
     rascunho_so_volta_na_mesma_regra, rascunho_vazio_e_recuperavel, espacos_alterados_ao_gravar_nao_confirmam, nbsp_em_literal, regra_extensa_operacoes_seguidas,
     painel_ao_lado_do_popup_nao_trava, popup_aberto_por_muito_tempo, dialogo_interno_aberto_por_muito_tempo,
-    confirmacao_depois_do_popup_e_esperada, painel_sem_popup_aguarda_e_campo_original_retoma, ctrl_k_rapido_em_pagina_pesada]
+    confirmacao_depois_do_popup_e_esperada, painel_sem_popup_aguarda_e_fundo_retoma, ctrl_k_rapido_em_pagina_pesada,
+    fundo_durante_a_abertura]
 
 groups = {f.__name__: f for f in (gatilhos, dialogos, ribbon, falhas)}
 names = sys.argv[1:] or [*groups, "regressoes"]

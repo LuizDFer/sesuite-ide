@@ -142,6 +142,9 @@ class Lab:
                 # Página pesada: blocos de aplicação/ribbon com texto, títulos e manipuladores, como uma tela real carregada.
                 heavy = "".join(f'<div class="bloco"><span title="Ação {i}" onclick="void 0">Ação {i}</span><a href="#{i}">item</a><img alt="ícone {i}" width="1" height="1"></div>' for i in range(int(q.get("heavy", "0"))))
                 query = html.escape(url.query)
+                if url.path == "/slow":  # recurso lento: segura o evento load da janela da regra
+                    sleep(int(q.get("ms", "0")) / 1000)
+                    return self.reply("")
                 if url.path == "/popup":
                     return self.reply("""<meta charset="utf-8"><input id="value" style="width:350px"><button id="ok">OK</button><button id="no">Cancelar</button>
 <script>const q=new URL(location).searchParams,i=+q.get('i'),host=q.has('frame')?parent:opener,end=()=>q.has('frame')?frameElement.remove():close();value.value=host.argsOf(i);ok.onclick=()=>{host.applyFunction(i,value.value);end();};no.onclick=end;</script>""")
@@ -161,7 +164,7 @@ class Lab:
                     return self.reply(f"""<!doctype html><meta charset="utf-8"><title>Editor fictício</title><body>{ribbon}
 <form id="f" name="f" action="/save?{query}" method="post"><input type="hidden" id="txformula" name="txformula"><input type="hidden" id="sair" name="sair"></form>
 <textarea id="preEditor_tx" style="width:95%;height:150px">{html.escape(lab.stored)}</textarea><div id="status"></div>{foreign}
-<div id="apresentacao" style="height:200px;overflow:auto;font-family:monospace"></div><div id="pesado">{heavy}</div>
+<div id="apresentacao" style="height:200px;overflow:auto;font-family:monospace"></div><div id="pesado">{heavy}</div>{'<img src="/slow?ms=' + q["slow"] + '" width="1" height="1">' if "slow" in q else ""}
 <script>{ENGINE.replace('__OPT__', json.dumps(opt))}</script>""")
                 self.reply("", 404)
 

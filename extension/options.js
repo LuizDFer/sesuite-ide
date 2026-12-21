@@ -40,7 +40,7 @@ $("autoEnable").onclick=async()=>{
     const scripts=await chrome.scripting.getRegisteredContentScripts({ids:[autoId]});
     if(scripts.length)await chrome.scripting.unregisterContentScripts({ids:[autoId]});
     await chrome.storage.local.set({autoOrigin:chosen.origin});
-    await chrome.scripting.registerContentScripts([{id:autoId,matches:[chosen.match],js:["auto.js"],runAt:"document_idle",allFrames:true,persistAcrossSessions:true}]);
+    await chrome.scripting.registerContentScripts([{id:autoId,matches:[chosen.match],js:["auto.js"],runAt:"document_start",allFrames:true,persistAcrossSessions:true}]);
     await autoState();
   }catch{
     if(granted&&chosen){

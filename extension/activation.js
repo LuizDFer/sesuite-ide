@@ -59,19 +59,21 @@ async function badge(tabId,text,title,color="#526176"){
 
 // Roda na janela da regra. Só assume a tela se o editor original estiver todo identificado.
 async function open(settings,rev){
-  const source=globalThis.__seideSource;
-  delete globalThis.__seideSource;
-  if(!source?.isConnected||source.disabled||source.readOnly||!source.getClientRects().length)throw new Error("Editor original mudou.");
-  if(document.body?.tagName!=="BODY")throw new Error("Janela em frameset sem área de edição acessível.");
-  const native=globalThis.SEBridge.nativeEditor(source),missing=await native.ready(),diagnostic=native.diagnose();
-  if(missing.length){native.dispose();return {missing,diagnostic};}
-  // Rascunho só na memória do navegador, por aba e regra. Sem identidade comprovada, nada é guardado.
-  const key=globalThis.SEBridge.ruleKey(window);
-  const draftOf=async code=>key?chrome.runtime.sendMessage({type:"seide:draft",key,code}).catch(()=>null):null;
-  const instance=globalThis.SEIDE.mount(source,{native,settings,formRevision:rev,fullWindow:true,draft:(await draftOf())?.code??null,keepDraft:draftOf});
-  instance.onFailure=data=>chrome.runtime.sendMessage({type:"seide:failed",diagnostic:data}).catch(()=>{});
-  globalThis.__seideRev=rev;
-  return {ok:!!instance.view.dom.isConnected,diagnostic};
+  try{
+    const source=globalThis.__seideSource;
+    delete globalThis.__seideSource;
+    if(!source?.isConnected||source.disabled||source.readOnly||!source.getClientRects().length)throw new Error("Editor original mudou.");
+    if(document.body?.tagName!=="BODY")throw new Error("Janela em frameset sem área de edição acessível.");
+    const native=globalThis.SEBridge.nativeEditor(source),missing=await native.ready(),diagnostic=native.diagnose();
+    if(missing.length){native.dispose();return {missing,diagnostic};}
+    // Rascunho só na memória do navegador, por aba e regra. Sem identidade comprovada, nada é guardado.
+    const key=globalThis.SEBridge.ruleKey(window);
+    const draftOf=async code=>key?chrome.runtime.sendMessage({type:"seide:draft",key,code}).catch(()=>null):null;
+    const instance=globalThis.SEIDE.mount(source,{native,settings,formRevision:rev,fullWindow:true,draft:(await draftOf())?.code??null,keepDraft:draftOf});
+    instance.onFailure=data=>chrome.runtime.sendMessage({type:"seide:failed",diagnostic:data}).catch(()=>{});
+    globalThis.__seideRev=rev;
+    return {ok:!!instance.view.dom.isConnected,diagnostic};
+  }finally{globalThis.__seideVeil?.lift();} // Aberta (a cobertura já está por cima) ou não: o fundo sai.
 }
 
 // Autocomplete e snippets usam o mesmo catálogo. A IDE abre sem esperar por ele.
@@ -151,6 +153,12 @@ async function activate(tab,automatic=false,address="",frameId=0){
   finally{busy.delete(tab.id);}
 }
 chrome.action.onClicked.addListener(tab=>activate(tab));
+// Abertura automática registrada por versões anteriores (document_idle): passa a começar com a página,
+// para o fundo do tema aparecer antes do editor original.
+chrome.runtime.onInstalled.addListener(async()=>{
+  const [script]=await chrome.scripting.getRegisteredContentScripts({ids:["seide-auto"]}).catch(()=>[]);
+  if(script&&script.runAt!=="document_start")await chrome.scripting.updateContentScripts([{id:"seide-auto",runAt:"document_start"}]).catch(()=>{});
+});
 
 function autoWindow(address,origin){
   try{

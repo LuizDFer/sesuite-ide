@@ -1,8 +1,8 @@
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
 const script=fs.readFileSync(require.resolve("../extension/activation.js"),"utf8");
-function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin="",opened}={}){
- let callback,message,removed,closed,calls=[],titles=[],badges=[],captures=[],session={};
- const chrome={runtime:{id:"test-extension",onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{},autoOrigin})},session:{get:async k=>k===null?{...session}:k in session?{[k]:session[k]}:{},remove:async k=>{for(const x of [].concat(k))delete session[x];},set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},tabs:{onRemoved:{addListener:f=>closed=f}},permissions:{onRemoved:{addListener:f=>removed=f}},scripting:{executeScript:async x=>{
+function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin="",opened,registered=[]}={}){
+ let callback,message,removed,closed,installed,calls=[],titles=[],badges=[],captures=[],session={},updates=[];
+ const chrome={runtime:{id:"test-extension",onMessage:{addListener:f=>message=f},onInstalled:{addListener:f=>installed=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{},autoOrigin})},session:{get:async k=>k===null?{...session}:k in session?{[k]:session[k]}:{},remove:async k=>{for(const x of [].concat(k))delete session[x];},set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},tabs:{onRemoved:{addListener:f=>closed=f}},permissions:{onRemoved:{addListener:f=>removed=f}},scripting:{getRegisteredContentScripts:async({ids})=>registered.filter(x=>ids.includes(x.id)),updateContentScripts:async x=>updates.push(...x),executeScript:async x=>{
    calls.push(x);
    if(x.target.allFrames&&failAllFrames)throw Error("Cannot access an iframe");
    if(x.func?.name==="probe")return frames;
@@ -14,7 +14,7 @@ function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,auto
  vm.runInContext(script,ctx);
  return {click:()=>callback({id:10}),auto:(address,frameId=0,id="test-extension")=>new Promise(resolve=>{
    if(!message({type:"seide:auto"},{url:address,frameId,id,tab:{id:10}},resolve))resolve();
- }),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),ask:(data,sender,respond)=>message(data,sender,respond),removed:()=>removed(),closeTab:id=>closed(id),probe:vm.runInContext("probe.toString()",ctx)};
+ }),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),ask:(data,sender,respond)=>message(data,sender,respond),removed:()=>removed(),closeTab:id=>closed(id),install:()=>installed(),updates,probe:vm.runInContext("probe.toString()",ctx)};
 }
 function fixture(url,inputs=[],parent=null){
  const doc={querySelector:()=>null,querySelectorAll:()=>inputs,activeElement:null};
@@ -113,14 +113,34 @@ test("an inaccessible iframe does not stop automatic opening; criteria stay the 
   assert.equal((await q.auto(url,3)).open,false);assert.ok(!q.calls.some(x=>x.files));
  }
 });
-test("late editor: the page asks again a few times and stops when it opens or time runs out",async()=>{
+function autoPage(address,openAt,background){
  const auto=fs.readFileSync(require.resolve("../extension/auto.js"),"utf8");
+ const page={sent:0,waited:0,veiled:[],safety:0,sheets:[]};
+ const document={readyState:"complete",get adoptedStyleSheets(){return page.sheets;},set adoptedStyleSheets(v){page.sheets=v;}};
+ const ctx=vm.createContext({URL,location:{href:address},document,CSSStyleSheet:class{replaceSync(t){this.css=t;}},clearTimeout(){},
+  setTimeout:(f,ms)=>{if(ms===12000){page.safety=ms;page.lift=f;return 1;}page.waited+=ms;f();},
+  chrome:{storage:{local:{get:async()=>({settings:{background}})}},
+   runtime:{sendMessage:async()=>{page.veiled.push(page.sheets.map(x=>x.css));return {open:++page.sent>=openAt};}}}});
+ page.run=vm.runInContext(auto.slice(auto.indexOf("(async")),ctx);
+ return page;
+}
+test("late editor: the page asks again a few times and stops when it opens or time runs out",async()=>{
  for(const [address,openAt,expected] of [[url,3,3],[url,99,7],["https://example.test/other",1,0]]){
-  let sent=0,waited=0;
-  const ctx=vm.createContext({URL,location:{href:address},document:{readyState:"complete"},setTimeout:(f,ms)=>{waited+=ms;f();},
-   chrome:{runtime:{sendMessage:async()=>({open:++sent>=openAt})}}});
-  await vm.runInContext(auto.slice(auto.indexOf("(async")),ctx);
-  assert.equal(sent,expected);assert.ok(waited<=15000);
+  const page=autoPage(address,openAt);await page.run;
+  assert.equal(page.sent,expected);assert.ok(page.waited<=15000);
+ }
+});
+test("opening shows only the theme background, lifted after the first answer and by a safety timer",async()=>{
+ const page=autoPage(url,99,"#101010");await page.run;
+ // Primeira tentativa: só o fundo, com a cor do tema, sem bloquear cliques. Depois, nada.
+ assert.equal(page.veiled[0].length,1);assert.match(page.veiled[0][0],/html::after\{[^}]*position:fixed;inset:0;[^}]*background:#101010;pointer-events:none\}/);
+ assert.ok(page.veiled.slice(1).every(x=>!x.length));assert.equal(page.sheets.length,0);assert.equal(page.safety,12000);
+ const bad=autoPage(url,1,"red;}body{display:none");await bad.run;assert.match(bad.veiled[0][0],/background:#282a36;/);
+ const other=autoPage("https://example.test/other",1);await other.run;assert.equal(other.sheets.length,0);assert.equal(other.safety,0);
+});
+test("automatic opening registered by older versions moves to document start on update",async()=>{
+ for(const [registered,expected] of [[[{id:"seide-auto",runAt:"document_idle"}],[{id:"seide-auto",runAt:"document_start"}]],[[{id:"seide-auto",runAt:"document_start"}],[]],[[],[]]]){
+  const p=setup([],{registered});await p.install();assert.equal(JSON.stringify(p.updates),JSON.stringify(expected));
  }
 });
 test("drafts stay in session memory, separated by tab and rule, only for this extension",async()=>{

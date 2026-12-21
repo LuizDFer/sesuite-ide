@@ -1,7 +1,7 @@
 name: Editor checks
 on:
   push:
-    branches: [main, visual-check, fix-activation-051, fix-editor-context-053, experimental/native-bridge-060, experimental/visual-070]
+    branches: [main, experimental/visual-070]
   workflow_dispatch:
 permissions:
   contents: read

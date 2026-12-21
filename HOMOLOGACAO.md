@@ -1,11 +1,11 @@
-# Homologação no SESuite — 21/12/2026
+# Homologação no SESuite — 0.8.0
 
-Cerca de 45 minutos. Use um **formulário e uma regra descartáveis**, em ambiente autorizado. Guarde antes uma cópia do texto da regra.
+Cerca de 45 minutos. A 0.7.0 (`experimental/visual-070`) passou pelos itens já testados no SESuite real sem problemas relatados; a 0.8.0 muda só a transição visual (seção E) e a documentação. Repita os itens 1 a 7 e faça a seção E. Use um **formulário e uma regra descartáveis**, em ambiente autorizado. Guarde antes uma cópia do texto da regra.
 
 ## Preparar
 
 1. Desative as extensões SESuite Autocomplete e Smart Tools avulsas.
-2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser a do `manifest.json` da branch homologada: 0.6.2 em `experimental/native-bridge-060`, 0.7.0 em `experimental/visual-070` (mesma ponte, com o refinamento visual).
+2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser a do `manifest.json`: 0.8.0 na `main`. Para voltar à anterior, carregue a pasta `extension` da branch `experimental/visual-070` (0.7.0).
 3. Regra de teste, trocando `fdTeste` por um fieldset do formulário. Não use funções aninhadas, como `DIA(HOJE())`: o sesuite-mcp registra que elas não compilam.
 
 ```
@@ -64,7 +64,20 @@ O item 6 decide a integridade. Se o texto voltar diferente, interrompa e não us
 | 22 | Abrir a maior regra disponível (só cópia) e clicar em uma função | Digitação fluida; anotar a demora do popup | |
 | 23 | Na maior regra, Ctrl+K e digitar "verificar" letra por letra | Cada letra aparece na hora, sem travar | |
 | 24 | Abrir o popup de uma função e deixá-lo aberto por um minuto; depois confirmar | A IDE espera o tempo que for e volta com a alteração | |
-| 25 | Se ao clicar em uma função surgir, além do popup, algum painel ou barra que fica na tela, fechar o popup | A IDE volta sozinha. Se não voltar, clique no campo de texto original e anote o painel | |
+| 25 | Se ao clicar em uma função surgir, além do popup, algum painel ou barra que fica na tela, fechar o popup | A IDE volta sozinha. Se não voltar, clique no fundo e anote o painel | |
+
+## E. Transição visual (novo na 0.8.0)
+
+| # | Ação | Esperado | Resultado |
+| --- | --- | --- | --- |
+| 26 | Com a abertura automática ativa, reabrir a regra | Só a cor de fundo do tema até a IDE aparecer; o editor original não pisca | |
+| 27 | Salvar (a janela recarrega) | Fundo do tema durante a recarga e a IDE de volta, sem o original | |
+| 28 | Abrir uma função cujo diálogo seja **interno** (dentro da página, não janela) | Fundo do tema e o diálogo original por cima, clicável; nada do editor original visível | |
+| 29 | Arrastar ou redimensionar esse diálogo, se o SESuite permitir | O diálogo continua inteiro visível acompanhando o movimento | |
+| 30 | Confirmar ou cancelar o diálogo | A IDE volta sozinha com o resultado | |
+| 31 | Abrir uma regra que a IDE não reconheça (ou com a extensão sem permissão) | Em até alguns segundos o editor original aparece normalmente | |
+
+Se algum diálogo aparecer cortado ou atrás do fundo, anote o tipo (janela, camada na página, frame) e volte para a 0.7.0.
 
 ## Se aparecer uma barra com duas opções
 

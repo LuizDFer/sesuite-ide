@@ -232,7 +232,7 @@
     const question=surface.createElement("div");question.className="question";question.hidden=true;question.setAttribute("role","alert");
     container.append(header,host,error,question,commandLine,catalogMenu);
     cleanup.push(()=>native.dispose?.());
-    if(fullWindow){native.cover=root.SEBridge.coverEditor(shell,surface);cleanup.push(native.cover.remove);}
+    if(fullWindow){native.cover=root.SEBridge.coverEditor(shell,surface,opts.background);cleanup.push(native.cover.remove);}
     else{surface.body.append(shell);cleanup.push(()=>shell.remove());}
     let view,bridge,syncTimer=0,saving=false,diverged=false,recovering=false,idx=0,cycled=false,choice=-1,found=[],symbolPrefix=null,symbols=[],assigned=[],saved=start;
     const dismissed=new Set();
