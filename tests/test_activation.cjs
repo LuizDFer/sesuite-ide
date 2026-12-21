@@ -1,8 +1,8 @@
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
 const script=fs.readFileSync(require.resolve("../extension/activation.js"),"utf8");
-function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin="",opened,registered=[],granted=true}={}){
- let callback,message,removed,added,closed,calls=[],titles=[],badges=[],captures=[],session={},updates=[],local={settings:{},autoOrigin},access={granted};
- const chrome={runtime:{id:"test-extension",getURL:x=>"chrome-extension://test-extension/"+x,onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({...local})},session:{get:async k=>k===null?{...session}:k in session?{[k]:session[k]}:{},remove:async k=>{for(const x of [].concat(k))delete session[x];},set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},tabs:{onRemoved:{addListener:f=>closed=f}},permissions:{contains:async()=>access.granted,onAdded:{addListener:f=>added=f},onRemoved:{addListener:f=>removed=f}},scripting:{getRegisteredContentScripts:async({ids})=>registered.filter(x=>ids.includes(x.id)),
+function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin="",opened,registered=[],granted=true,autoPaths}={}){
+ let callback,message,removed,added,changed,closed,calls=[],titles=[],badges=[],captures=[],session={},updates=[],local={settings:{},autoOrigin,autoPaths},access={granted};
+ const chrome={runtime:{id:"test-extension",getURL:x=>"chrome-extension://test-extension/"+x,onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{onChanged:{addListener:f=>changed=f},local:{get:async()=>({...local})},session:{get:async k=>k===null?{...session}:k in session?{[k]:session[k]}:{},remove:async k=>{for(const x of [].concat(k))delete session[x];},set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},tabs:{onRemoved:{addListener:f=>closed=f}},permissions:{contains:async()=>access.granted,onAdded:{addListener:f=>added=f},onRemoved:{addListener:f=>removed=f}},scripting:{getRegisteredContentScripts:async({ids})=>registered.filter(x=>ids.includes(x.id)),
   registerContentScripts:async x=>{updates.push(["register",...x]);registered.push(...x);},unregisterContentScripts:async({ids})=>{updates.push(["unregister",...ids]);registered.splice(0,registered.length,...registered.filter(x=>!ids.includes(x.id)));},
   updateContentScripts:async x=>{updates.push(["update",...x]);for(const u of x)Object.assign(registered.find(r=>r.id===u.id),u);},executeScript:async x=>{
    calls.push(x);
@@ -16,7 +16,7 @@ function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,auto
  vm.runInContext(script,ctx);
  return {click:()=>callback({id:10}),auto:(address,frameId=0,id="test-extension",origin)=>new Promise(resolve=>{
    if(!message({type:"seide:auto"},{url:address,origin:origin??new URL(address).origin,frameId,id,tab:{id:10}},resolve))resolve();
- }),local,access,registered,added:()=>added(),sync:(url="chrome-extension://test-extension/options.html")=>new Promise(resolve=>{if(!message({type:"seide:sync"},{id:"test-extension",url,tab:{id:3}},resolve))resolve("recusado");}),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),ask:(data,sender,respond)=>message(data,sender,respond),removed:()=>removed(),closeTab:id=>closed(id),updates,probe:vm.runInContext("probe.toString()",ctx)};
+ }),local,access,registered,added:()=>added(),changed:x=>changed(x,"local"),sync:(url="chrome-extension://test-extension/options.html")=>new Promise(resolve=>{if(!message({type:"seide:sync"},{id:"test-extension",url,tab:{id:3}},resolve))resolve("recusado");}),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),ask:(data,sender,respond)=>message(data,sender,respond),removed:()=>removed(),closeTab:id=>closed(id),updates,probe:vm.runInContext("probe.toString()",ctx)};
 }
 function fixture(url,inputs=[],parent=null){
  const doc={querySelector:()=>null,querySelectorAll:()=>inputs,activeElement:null};
@@ -106,9 +106,28 @@ test("automatic opening requires the authorized host, this extension and one nam
  }
  const off=setup(good);await off.auto(url);assert.equal(off.calls.length,0);
  for(const frames of [[{frameId:0,result:{kind:"manual"}}],[{frameId:0,result:{kind:"unique"}}],[{frameId:0,result:{mounted:true}}],[...good,{frameId:1,result:{kind:"named"}}],[...good,{frameId:1,result:{ambiguous:true}}]]){
-  const p=setup(frames,{autoOrigin:origin});await p.auto(url);
-  assert.equal(p.calls.length,1);assert.ok(!p.calls.some(x=>x.files));
+  const p=setup(frames,{autoOrigin:origin});const answer=await p.auto(url);
+  assert.ok(!p.calls.some(x=>x.files));
+  // Já montada: só tira o fundo. Nada montado: só a busca.
+  if(frames[0].result.mounted){assert.equal(answer.open,true);assert.equal(p.calls.length,2);assert.match(p.calls[1].func.toString(),/__seideVeil/);}
+  else{assert.equal(answer.open,false);assert.equal(p.calls.length,1);}
  }
+});
+test("the page is told to give up only when waiting cannot help",async()=>{
+ const origin="https://example.test",ask=(p,loaded)=>new Promise(r=>p.ask({type:"seide:auto",loaded},{url,origin,frameId:0,id:"test-extension",tab:{id:10,url}},r));
+ // Sem as partes do editor original, com a página carregada: desiste. Antes de carregar: tenta de novo.
+ const missing={missing:["botão Salvar"],diagnostic:{}};
+ assert.equal((await ask(setup([{frameId:0,result:{kind:"named"}}],{autoOrigin:origin,opened:missing}),true)).final,true);
+ assert.equal((await ask(setup([{frameId:0,result:{kind:"named"}}],{autoOrigin:origin,opened:missing}),false)).final,false);
+ assert.equal((await ask(setup([{frameId:0,result:{kind:"named"}},{frameId:1,result:{kind:"named"}}],{autoOrigin:origin}),true)).final,true);
+ // Editor ainda não apareceu: continua tentando, coberta.
+ assert.equal((await ask(setup([],{autoOrigin:origin}),true)).final,false);
+ // Sem autorização: desiste na hora.
+ assert.equal((await ask(setup([{frameId:0,result:{kind:"named"}}],{autoOrigin:origin,granted:false}),false)).final,true);
+ // Aberta: tira o fundo de todos os frames.
+ const p=setup([{frameId:0,result:{kind:"named"}}],{autoOrigin:origin});
+ assert.equal((await ask(p,true)).open,true);
+ assert.ok(p.calls.some(x=>x.target.allFrames&&/__seideVeil/.test(x.func?.toString())));
 });
 test("an inaccessible iframe does not stop automatic opening; criteria stay the same",async()=>{
  const origin="https://example.test",failAllFrames=true;
@@ -120,47 +139,85 @@ test("an inaccessible iframe does not stop automatic opening; criteria stay the 
   assert.equal((await q.auto(url,3)).open,false);assert.ok(!q.calls.some(x=>x.files));
  }
 });
-function autoPage(address,openAt,background,textareas=[],readyState="complete"){
+function autoPage(address,answers,{background,textareas=[],readyState="complete",known=false}={}){
+ // answers: respostas da extensão em sequência ({open}, {open:false}, {final:true}, null).
  const auto=fs.readFileSync(require.resolve("../extension/auto.js"),"utf8");
- const page={sent:0,waited:0,veiled:[],safety:0,sheets:[]};
- const document={readyState,getElementsByTagName:()=>page.textareas,get adoptedStyleSheets(){return page.sheets;},set adoptedStyleSheets(v){page.sheets=v;}};
+ const page={sent:0,waited:0,veiled:[],safety:0,sheets:[],observed:0};
+ const document={readyState,getElementsByTagName:()=>page.textareas,get adoptedStyleSheets(){return page.sheets;},set adoptedStyleSheets(v){page.sheets=v;},location:new URL(address)};
+ document.defaultView={CSSStyleSheet:class{replaceSync(t){this.css=t;}}};
  page.textareas=textareas;page.document=document;
- const ctx=vm.createContext({URL,location:{href:address},document,CSSStyleSheet:class{replaceSync(t){this.css=t;}},clearTimeout(){},
-  setTimeout:(f,ms)=>{if(ms===12000){page.safety=ms;page.lift=f;return 1;}page.waited+=ms;f();},
-  chrome:{storage:{local:{get:async()=>({settings:{background}})}},
-   runtime:{sendMessage:async()=>{page.veiled.push(page.sheets.map(x=>x.css));return {open:++page.sent>=openAt};}}}});
+ const ctx=vm.createContext({URL,location:{href:address,pathname:new URL(address).pathname},document,__seideKnown:known,
+  MutationObserver:class{constructor(f){page.mutate=f;}observe(){page.observed++;}disconnect(){page.observed=0;}},
+  clearTimeout(){},
+  setTimeout:(f,ms)=>{if(ms===20000){page.safety=ms;page.expire=f;return 1;}page.waited+=ms;page.onWait?.(ms);f();},
+  chrome:{storage:{local:{get:async()=>({settings:{background}}),set:async x=>{page.stored=x;}}},
+   runtime:{sendMessage:async()=>{page.veiled.push(page.sheets.map(x=>x.css));const a=answers[page.sent++];return a===undefined?{open:false}:a;}}}});
+ ctx.globalThis=ctx;ctx.window=ctx;ctx.parent=ctx;
  page.run=vm.runInContext(auto.slice(auto.indexOf("(async")),ctx);
  return page;
 }
+const NO={open:false},YES={open:true};
 test("late editor: the page asks again a few times and stops when it opens or time runs out",async()=>{
- for(const [address,openAt,expected,textareas=[]] of [[url,3,3],[url,99,7],["https://example.test/other",1,0],
+ for(const [address,answers,expected,textareas=[]] of [[url,[NO,NO,YES],3],[url,[],7],["https://example.test/other",[YES],0],
    // Popup ou nova guia com outro endereço: o campo original basta; outro textarea não.
-   ["https://example.test/other",1,1,[{id:"preEditor_tx"}]],["about:blank",99,7,[{name:"PREEDITOR_TX"}]],
-   ["https://example.test/other",1,0,[{id:"preEditor_tx_extra"},{name:"formula"}]]]){
-  const page=autoPage(address,openAt,undefined,textareas);await page.run;
+   ["https://example.test/other",[YES],1,[{id:"preEditor_tx"}]],["about:blank",[],7,[{name:"PREEDITOR_TX"}]],
+   ["https://example.test/other",[YES],0,[{id:"preEditor_tx_extra"},{name:"formula"}]]]){
+  const page=autoPage(address,answers,{textareas});await page.run;
   assert.equal(page.sent,expected,address);assert.ok(page.waited<=15000);
  }
 });
 test("a page that never finishes loading still opens shortly after the document is ready",async()=>{
- const page=autoPage(url,1,undefined,[],"interactive");await page.run;
+ const page=autoPage(url,[YES],{readyState:"interactive"});await page.run;
  assert.equal(page.sent,1,"sent");assert.equal(page.waited,3000);
 });
 test("the editor field written later in a popup is found by the following attempts",async()=>{
- const page=autoPage("about:blank",1);let checks=0;
- page.document.getElementsByTagName=()=>++checks>=3?[{id:"preEditor_tx"}]:[];
- await page.run;assert.equal(page.sent,1);assert.equal(checks,3);
+ const page=autoPage("about:blank",[YES]);
+ // A aplicação escreve o editor no popup depois das primeiras tentativas.
+ page.onWait=ms=>{if(ms===700)page.textareas.push({id:"preEditor_tx"});};
+ await page.run;assert.equal(page.sent,1);assert.equal(page.waited,1000);
 });
-test("opening shows only the theme background, lifted after the first answer and by a safety timer",async()=>{
- const page=autoPage(url,99,"#101010");await page.run;
- // Primeira tentativa: só o fundo, com a cor do tema, sem bloquear cliques. Depois, nada.
- assert.equal(page.veiled[0].length,1);assert.match(page.veiled[0][0],/html::after\{[^}]*position:fixed;inset:0;[^}]*background:#101010;pointer-events:none\}/);
- assert.ok(page.veiled.slice(1).every(x=>!x.length));assert.equal(page.sheets.length,0);assert.equal(page.safety,12000);
- const bad=autoPage(url,1,"red;}body{display:none");await bad.run;assert.match(bad.veiled[0][0],/background:#282a36;/);
- const other=autoPage("https://example.test/other",1,undefined,[{id:"preEditor_tx"}]);await other.run;assert.equal(other.sent,1);assert.equal(other.sheets.length,0);assert.equal(other.safety,0);
+const VEIL=/html::after\{[^}]*position:fixed;inset:0;[^}]*pointer-events:none\}/;
+test("the theme background stays between attempts and leaves only when the IDE opens or the page gives up",async()=>{
+ // Desde o início (síncrono, antes da cor do tema chegar), em todas as tentativas, até abrir.
+ const page=autoPage(url,[NO,NO,YES],{background:"#101010"});
+ assert.equal(page.sheets.length,1);assert.match(page.sheets[0].css,VEIL);
+ await page.run;
+ assert.equal(page.veiled.length,3);assert.ok(page.veiled.every(x=>x.length===1&&/background:#101010/.test(x[0])));
+ assert.equal(page.sheets.length,0);assert.equal(page.safety,20000);
+ // Desistência definitiva (página carregada, sem as partes do editor) ou extensão sem resposta: sai na hora.
+ for(const answer of [{open:false,final:true},null]){
+  const quit=autoPage(url,[answer]);await quit.run;assert.equal(quit.sent,1);assert.equal(quit.sheets.length,0);
+ }
+ // Esgotadas as tentativas, o original volta.
+ const tired=autoPage(url,[]);await tired.run;assert.equal(tired.sent,7);assert.equal(tired.sheets.length,0);
+ const bad=autoPage(url,[YES],{background:"red;}body{display:none"});await bad.run;assert.match(bad.veiled[0][0],/background:#282a36;/);
+});
+test("the safety limit always gives the page back",async()=>{
+ const page=autoPage(url,[NO]);
+ assert.equal(page.sheets.length,1);page.expire();assert.equal(page.sheets.length,0);
+ await page.run;assert.equal(page.sent,0);
+});
+test("outside the editor address the field covers the window as it arrives; other pages are never covered",async()=>{
+ const other="https://example.test/other";
+ const page=autoPage(other,[YES]);assert.equal(page.sheets.length,0);assert.equal(page.observed,1);
+ page.textareas.push({id:"preEditor_tx"});page.mutate();assert.equal(page.sheets.length,1);
+ await page.run;assert.equal(page.sent,1);assert.equal(page.sheets.length,0);
+ await new Promise(r=>setTimeout(r,5));
+ // Abriu fora do endereço do editor: o caminho fica lembrado, sem domínio nem parâmetros.
+ assert.equal(JSON.stringify(page.stored),'{"autoPaths":["/other"]}');
+ const plain=autoPage(other,[YES],{textareas:[{id:"notes"}]});plain.mutate();await plain.run;
+ assert.equal(plain.sent,0);assert.equal(plain.veiled.length,0);assert.equal(plain.sheets.length,0);
+});
+test("a remembered path is covered from the start and given back when the rule is not there",async()=>{
+ const rule=autoPage("https://example.test/other",[YES],{known:true,textareas:[{id:"preEditor_tx"}]});
+ assert.equal(rule.sheets.length,1);await rule.run;assert.equal(rule.sent,1);assert.equal(rule.sheets.length,0);
+ const empty=autoPage("https://example.test/other",[],{known:true});
+ assert.equal(empty.sheets.length,1);await empty.run;assert.equal(empty.sent,0);assert.equal(empty.sheets.length,0);
 });
 const settle=()=>new Promise(r=>setTimeout(r,5));
 test("the registration is restored from the local setting whenever the worker starts",async()=>{
- const origin="https://example.test:8443",want={id:"seide-auto",matches:["https://example.test/*"],js:["auto.js"],runAt:"document_start",allFrames:true,matchOriginAsFallback:true,persistAcrossSessions:true};
+ const origin="https://example.test:8443",base={runAt:"document_start",allFrames:true,persistAcrossSessions:true};
+ const want={id:"seide-auto",matches:["https://example.test/*"],excludeMatches:[],js:["auto.js"],matchOriginAsFallback:true,...base};
  // Navegador reiniciado ou extensão recarregada: o registro sumiu, a autorização continua.
  const lost=setup([],{autoOrigin:origin});await settle();
  assert.equal(JSON.stringify(lost.updates),JSON.stringify([["register",want]]));
@@ -171,6 +228,18 @@ test("the registration is restored from the local setting whenever the worker st
  const same=setup([],{autoOrigin:origin,registered:[{...want}]});await settle();assert.equal(same.updates.length,0);
  // Sem configuração: nada é registrado.
  const none=setup([]);await settle();assert.equal(none.updates.length,0);
+});
+test("remembered paths get their own registration, only on the authorized host",async()=>{
+ const p=setup([],{autoOrigin:"https://example.test",autoPaths:["/regra/frames.php","/x*y","https://else.test/a",7]});await settle();
+ const [auto,known]=p.registered;
+ assert.equal(JSON.stringify(auto.excludeMatches),'["https://example.test/regra/frames.php*"]');
+ assert.equal(JSON.stringify(known.matches),'["https://example.test/regra/frames.php*"]');
+ assert.equal(JSON.stringify(known.js),'["known.js","auto.js"]');assert.equal(known.runAt,"document_start");
+ // Novo caminho lembrado pela página: o registro acompanha.
+ p.local.autoPaths=["/regra/frames.php","/popup.php"];p.changed({autoPaths:{}});await settle();
+ assert.equal(p.registered.find(x=>x.id==="seide-known").matches.length,2);
+ // Sem a permissão, nenhum dos dois fica.
+ p.access.granted=false;p.removed();await settle();assert.equal(p.registered.length,0);
 });
 test("revoked access removes the registration; granting again restores it without asking for the domain",async()=>{
  const origin="https://example.test",p=setup([{frameId:0,result:{kind:"named"}}],{autoOrigin:origin});await settle();

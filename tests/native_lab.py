@@ -155,7 +155,8 @@ class Lab:
                 if url.path.endswith("/frames.php"):
                     if "bare" in q:  # identidade da regra só no documento ancestral
                         query = "&amp;".join(f"{k}={v}" for k, v in q.items() if k not in ("idfield", "oidrevisionform", "oidstructform", "bare"))
-                    return self.reply(f'<html><frameset rows="60,*"><frame src="/ribbon"><frame src="/se/generic/gn_editor/1.0/editor_frame.php?{query}&noribbon=1"></frameset></html>')
+                    folder = url.path.rsplit("/", 1)[0]  # fora do caminho do editor: popup ou guia com outro endereço
+                    return self.reply(f'<html><frameset rows="60,*"><frame src="/ribbon"><frame src="{folder}/editor_frame.php?{query}&noribbon=1"></frameset></html>')
                 if url.path.endswith("/editor_frame.php"):
                     ribbon = "" if "noribbon" in q else RIBBON
                     if "nosave" in q:

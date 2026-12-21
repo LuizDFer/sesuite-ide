@@ -47,7 +47,7 @@ $("autoEnable").onclick=async()=>{
 $("autoDisable").onclick=async()=>{
   try{
     const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
-    await chrome.storage.local.remove("autoOrigin");
+    await chrome.storage.local.remove(["autoOrigin","autoPaths"]);
     if(await sync())throw Error("Registro ainda ativo.");
     if(autoOrigin){
       const origins=[site(autoOrigin).permission];

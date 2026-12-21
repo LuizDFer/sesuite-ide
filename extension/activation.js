@@ -62,21 +62,19 @@ async function badge(tabId,text,title,color="#526176"){
 
 // Roda na janela da regra. Só assume a tela se o editor original estiver todo identificado.
 async function open(settings,rev){
-  try{
-    const source=globalThis.__seideSource;
-    delete globalThis.__seideSource;
-    if(!source?.isConnected||source.disabled||source.readOnly||!source.getClientRects().length)throw new Error("Editor original mudou.");
-    if(document.body?.tagName!=="BODY")throw new Error("Janela em frameset sem área de edição acessível.");
-    const native=globalThis.SEBridge.nativeEditor(source),missing=await native.ready(),diagnostic=native.diagnose();
-    if(missing.length){native.dispose();return {missing,diagnostic};}
-    // Rascunho só na memória do navegador, por aba e regra. Sem identidade comprovada, nada é guardado.
-    const key=globalThis.SEBridge.ruleKey(window);
-    const draftOf=async code=>key?chrome.runtime.sendMessage({type:"seide:draft",key,code}).catch(()=>null):null;
-    const instance=globalThis.SEIDE.mount(source,{native,settings,formRevision:rev,fullWindow:true,draft:(await draftOf())?.code??null,keepDraft:draftOf});
-    instance.onFailure=data=>chrome.runtime.sendMessage({type:"seide:failed",diagnostic:data}).catch(()=>{});
-    globalThis.__seideRev=rev;
-    return {ok:!!instance.view.dom.isConnected,diagnostic};
-  }finally{globalThis.__seideVeil?.lift();} // Aberta (a cobertura já está por cima) ou não: o fundo sai.
+  const source=globalThis.__seideSource;
+  delete globalThis.__seideSource;
+  if(!source?.isConnected||source.disabled||source.readOnly||!source.getClientRects().length)throw new Error("Editor original mudou.");
+  if(document.body?.tagName!=="BODY")throw new Error("Janela em frameset sem área de edição acessível.");
+  const native=globalThis.SEBridge.nativeEditor(source),missing=await native.ready(),diagnostic=native.diagnose();
+  if(missing.length){native.dispose();return {missing,diagnostic};}
+  // Rascunho só na memória do navegador, por aba e regra. Sem identidade comprovada, nada é guardado.
+  const key=globalThis.SEBridge.ruleKey(window);
+  const draftOf=async code=>key?chrome.runtime.sendMessage({type:"seide:draft",key,code}).catch(()=>null):null;
+  const instance=globalThis.SEIDE.mount(source,{native,settings,formRevision:rev,fullWindow:true,draft:(await draftOf())?.code??null,keepDraft:draftOf});
+  instance.onFailure=data=>chrome.runtime.sendMessage({type:"seide:failed",diagnostic:data}).catch(()=>{});
+  globalThis.__seideRev=rev;
+  return {ok:!!instance.view.dom.isConnected,diagnostic};
 }
 
 // Autocomplete e snippets usam o mesmo catálogo. A IDE abre sem esperar por ele.
@@ -92,8 +90,14 @@ async function context(tabId,frameId,revision,manual=false){
   }
 }
 
-// Devolve true quando a IDE está aberta nesta aba.
-async function activate(tab,automatic=false,address="",frameId=0){
+// Fundo do tema da abertura automática, em todos os frames: sai quando a IDE já está por cima.
+async function unveil(tabId,frameId){
+  const func=()=>globalThis.__seideVeil?.lift();
+  await chrome.scripting.executeScript({target:{tabId,allFrames:true},func}).catch(()=>
+    chrome.scripting.executeScript({target:{tabId,frameIds:[frameId]},func})).catch(()=>{});
+}
+// Devolve true quando a IDE está aberta nesta aba. state.final: não adianta tentar de novo nesta página.
+async function activate(tab,automatic=false,address="",frameId=0,state={}){
   if(!tab.id||busy.has(tab.id))return false;
   busy.add(tab.id);
   try{
@@ -107,7 +111,7 @@ async function activate(tab,automatic=false,address="",frameId=0){
       frames=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[automatic?frameId:0]},func:probe,args:[true,automatic,address]});
     }
     const mounted=frames.filter(f=>f.result?.mounted);
-    if(automatic&&mounted.length)return true;
+    if(automatic&&mounted.length){await unveil(tab.id,mounted[0].frameId);return true;}
     if(mounted.length){
       // O ícone não fecha a IDE: só atualiza os metadados do formulário.
       const {frameId,result}=mounted[0];
@@ -117,7 +121,10 @@ async function activate(tab,automatic=false,address="",frameId=0){
     }
     const known=frames.filter(f=>["named","unique"].includes(f.result?.kind));
     const manual=frames.filter(f=>f.result?.kind==="manual");
-    if(automatic&&(known.length!==1||known[0].result.kind!=="named"||frames.some(f=>f.result?.ambiguous)))return false;
+    if(automatic&&(known.length!==1||known[0].result.kind!=="named"||frames.some(f=>f.result?.ambiguous))){
+      state.final=known.length>1||frames.some(f=>f.result?.ambiguous);
+      return false;
+    }
     let matches=known.length?known:manual;
     if(matches.length>1){
       const focused=matches.filter(f=>f.result?.focused);
@@ -140,10 +147,12 @@ async function activate(tab,automatic=false,address="",frameId=0){
     const [{result:opened}={}]=await chrome.scripting.executeScript({target,func:open,args:[settings||{},chosen.rev||""]});
     if(opened?.diagnostic)await chrome.storage.session.set({diagnostic:opened.diagnostic});
     if(opened?.missing?.length){
+      state.final=true;
       await badge(tab.id,"ORIG","SESuite IDE: editor original mantido. Não identificado: "+opened.missing.join(", ")+". Veja o diagnóstico nas opções da extensão.","#a36525");
       return false;
     }
     if(!opened?.ok)throw new Error("A abertura não foi confirmada.");
+    await unveil(tab.id,target.frameIds[0]);
     await badge(tab.id,"IDE","SESuite IDE: editor aberto. Clique para atualizar os dados do formulário.","#367655");
     if(chosen.rev)await context(tab.id,target.frameIds[0],chosen.rev);
     return true;
@@ -167,28 +176,36 @@ function autoSite(origin){
   if(!["https:","http:"].includes(url.protocol))throw Error("Endereço inválido.");
   return {protocol:url.protocol,hostname:url.hostname,permission:url.protocol+"//"+url.hostname+"/*"};
 }
+// Caminhos lembrados (fora do endereço do editor) entram num registro próprio, com known.js antes de
+// auto.js: a janela fica coberta desde o início, sem esperar a leitura do armazenamento.
+const knownId="seide-known";
 let autoQueue=Promise.resolve();
 function syncAuto(){
   return autoQueue=autoQueue.catch(()=>{}).then(async()=>{
-    const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
-    const [current]=await chrome.scripting.getRegisteredContentScripts({ids:[autoId]});
+    const {autoOrigin,autoPaths}=await chrome.storage.local.get(["autoOrigin","autoPaths"]);
+    const current=await chrome.scripting.getRegisteredContentScripts({ids:[autoId,knownId]});
     let site=null;try{site=autoOrigin?autoSite(autoOrigin):null;}catch{}
-    if(!site||!await chrome.permissions.contains({origins:[site.permission]})){
-      if(current)await chrome.scripting.unregisterContentScripts({ids:[autoId]});
-      return false;
-    }
+    const granted=!!site&&await chrome.permissions.contains({origins:[site.permission]});
+    const base={runAt:"document_start",allFrames:true,persistAcrossSessions:true};
+    const known=granted&&Array.isArray(autoPaths)?autoPaths.filter(p=>typeof p==="string"&&/^\/[^*\s]{0,300}$/.test(p)).map(p=>site.protocol+"//"+site.hostname+p+"*"):[];
     // Todo o host autorizado (popups about:blank herdam a origem de quem abriu); auto.js só
     // conversa com a extensão quando a própria janela mostra a evidência da regra.
-    const script={id:autoId,matches:[site.permission],js:["auto.js"],runAt:"document_start",allFrames:true,matchOriginAsFallback:true,persistAcrossSessions:true};
-    const same=current&&JSON.stringify([current.matches,current.js,current.runAt,current.allFrames,!!current.matchOriginAsFallback])===
-      JSON.stringify([script.matches,script.js,script.runAt,script.allFrames,true]);
-    if(!current)await chrome.scripting.registerContentScripts([script]);
-    else if(!same)await chrome.scripting.updateContentScripts([script]);
-    return true;
+    const wanted=granted?[{id:autoId,matches:[site.permission],excludeMatches:known,js:["auto.js"],matchOriginAsFallback:true,...base}]:[];
+    if(known.length)wanted.push({id:knownId,matches:known,js:["known.js","auto.js"],...base});
+    const shape=x=>JSON.stringify([x.matches,x.excludeMatches||[],x.js,x.runAt,!!x.allFrames,!!x.matchOriginAsFallback]);
+    const drop=current.filter(x=>!wanted.some(w=>w.id===x.id)).map(x=>x.id);
+    if(drop.length)await chrome.scripting.unregisterContentScripts({ids:drop});
+    for(const script of wanted){
+      const now=current.find(x=>x.id===script.id);
+      if(!now)await chrome.scripting.registerContentScripts([script]);
+      else if(shape(now)!==shape(script))await chrome.scripting.updateContentScripts([script]);
+    }
+    return granted;
   });
 }
 syncAuto().catch(()=>{});
 chrome.permissions.onAdded?.addListener(()=>syncAuto().catch(()=>{}));
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==="local"&&changes.autoPaths)syncAuto().catch(()=>{});});
 // Endereço da guia para conferir que ela não mudou de página. Popup escrito com document.write
 // continua "about:blank" na guia, mas o documento herda o endereço de quem abriu: sem comparação.
 const address=url=>/^https?:/i.test(url||"")?url:"";
@@ -230,11 +247,14 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
     return true;
   }
   if(message?.type!=="seide:auto")return;
+  // Sem a IDE: "final" quando a página já carregou e a recusa não muda com mais espera (ambígua ou
+  // sem as partes do editor original); senão a página tenta de novo, ainda coberta.
+  const state={};
   (async()=>{
     const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
-    return !!autoOrigin&&autoSender(sender,autoOrigin)&&
-      await chrome.permissions.contains({origins:[autoSite(autoOrigin).permission]})&&await activate(sender.tab,true,address(sender.tab.url),sender.frameId);
-  })().then(open=>respond({open}),()=>respond({open:false}));
+    if(!autoOrigin||!autoSender(sender,autoOrigin)||!await chrome.permissions.contains({origins:[autoSite(autoOrigin).permission]})){state.denied=true;return false;}
+    return await activate(sender.tab,true,address(sender.tab.url),sender.frameId,state);
+  })().then(open=>respond({open,final:!open&&(!!state.denied||!!state.final&&message.loaded===true)}),()=>respond({open:false,final:true}));
   return true;
 });
 // Acesso revogado: o script deixa de ser registrado e nenhum metadado do domínio permanece na sessão.

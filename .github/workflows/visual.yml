@@ -8,7 +8,7 @@ permissions:
 jobs:
   visual:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,7 +22,7 @@ jobs:
         run: npm ci && npm run build && npm test
       - name: Install browser test dependencies
         run: |
-          pip install playwright==1.62.0 pillow==13.0.0
+          pip install playwright==1.62.0 pillow==13.0.0 numpy
           if command -v google-chrome >/dev/null; then
             echo "CHROMIUM_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
           else
@@ -33,6 +33,7 @@ jobs:
           python -m playwright install chromium
           python tests/test_extension.py
           python tests/test_native.py
+          python tests/test_transition.py
       - name: Visual regression checks
         run: python tests/test_visual.py
       - name: Browser editing checks

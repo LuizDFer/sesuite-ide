@@ -1,4 +1,4 @@
-# SESuite IDE 0.8.1
+# SESuite IDE 0.8.2
 
 Extensão para Chrome e Edge que troca a área de edição de regras do SESuite por um editor CodeMirror. O SESuite continua sendo o motor: diálogos, compilação, verificação de erros e gravação são dele. A extensão só conecta os dois.
 
@@ -6,7 +6,7 @@ Homologação em andamento no SESuite real: [HOMOLOGACAO.md](HOMOLOGACAO.md). A 
 
 ## Instalação
 
-1. Use a pasta `extension/` do repositório ou o pacote `sesuite-ide-0.8.1.zip`, que é a mesma pasta compactada (extraia antes).
+1. Use a pasta `extension/` do repositório ou o pacote `sesuite-ide-0.8.2.zip`, que é a mesma pasta compactada (extraia antes).
 2. Em `chrome://extensions` ou `edge://extensions`, ative o modo de desenvolvedor e clique em **Carregar sem compactação**, escolhendo a pasta extraída.
 3. Abra uma regra e clique no ícone da extensão (ou Ctrl+Shift+Y). Para abrir sozinha, informe o endereço do SESuite nas opções e clique em **Autorizar e ativar**.
 
@@ -52,9 +52,9 @@ Temas antigos continuam válidos: chave ausente ou inválida recebe o padrão.
 
 ## Como a IDE trabalha com o SESuite
 
-- **Abertura automática:** autorizada uma vez por domínio nas opções; o endereço fica só no navegador (`chrome.storage.local`). A cada início do navegador, recarga ou atualização da extensão, o registro é refeito a partir dessa configuração, se a permissão continuar concedida. Revogada no navegador, o registro sai e as opções avisam. A janela da regra é reconhecida pelo endereço do editor (`gn_editor`, `classname=formeditor`) ou, em popup, nova guia ou frame com outro endereço, pelo campo original `preEditor_tx`. Outras páginas do mesmo domínio não são alteradas.
+- **Abertura automática:** autorizada uma vez por domínio nas opções; o endereço fica só no navegador (`chrome.storage.local`). A cada início do navegador, recarga ou atualização da extensão, o registro é refeito a partir dessa configuração, se a permissão continuar concedida. Revogada no navegador, o registro sai e as opções avisam. A janela da regra é reconhecida pelo endereço do editor (`gn_editor`, `classname=formeditor`) ou, em popup, nova guia ou frame com outro endereço, pelo campo original `preEditor_tx`. Onde a IDE já abriu fora do endereço do editor, o caminho (sem domínio nem parâmetros) fica guardado no navegador para cobrir a janela desde o início na próxima vez. Outras páginas do mesmo domínio não são alteradas.
 - **Abertura:** a IDE só cobre a janela se encontrar a apresentação da fórmula e o botão Salvar. Caso contrário o original fica intacto, o ícone mostra `ORIG` e as opções trazem um diagnóstico local, sem o texto da regra.
-- **Transição:** na abertura automática, a janela da regra mostra só a cor de fundo do tema até a IDE ficar pronta. É CSS aplicado ao documento, sem elemento novo e sem bloquear cliques. Ele sai quando a IDE assume, quando a abertura não acontece ou, por segurança, em 12 s; nesses casos o editor original volta a aparecer.
+- **Transição:** na abertura automática, a janela da regra mostra só a cor de fundo do tema até a IDE ficar pronta, inclusive os framesets que só emolduram a regra (onde fica a ribbon). É CSS aplicado aos documentos, sem elemento novo e sem bloquear cliques. O fundo continua entre uma tentativa e outra e sai quando a IDE assume. Se a IDE não puder assumir (página carregada sem as partes do editor original, ou ambígua), sai na hora; se não houver resposta, ao fim das tentativas ou, por segurança, em 20 s. Nesses casos o editor original volta a aparecer.
 - **Diálogos internos:** a IDE dá lugar ao fundo do tema e o diálogo original aparece por cima, por um recorte do tamanho dele na cobertura. Ao fechar o diálogo, a IDE volta sozinha. Se um painel do SESuite ficar aberto sem ser diálogo, clicar no fundo volta à IDE. Pop-ups em janela própria e alertas do navegador já aparecem por cima e não mudam nada.
 - **Cobertura:** `popover="manual"` na camada superior do navegador. Não usa `showModal()`, que deixaria inertes os diálogos do SESuite. Teclas digitadas na IDE não chegam aos atalhos da página.
 - **Sincronização:** o texto vai para o campo original depois de uma pausa curta; o que o SESuite muda aparece na IDE. Antes de abrir diálogo, salvar ou verificar erros, a ponte confere que a apresentação original mostra exatamente a fórmula atual. Se os dois lados mudarem, nada é sobrescrito: as duas versões ficam guardadas e uma barra pergunta qual manter.
@@ -77,11 +77,12 @@ Temas antigos continuam válidos: chave ausente ou inválida recebe o padrão.
 - `extension/`: tudo o que o navegador carrega. `activation.js` (detecção e abertura), `auto.js` (abertura automática), `bridge.js` (ponte com o editor original), `page.js` (clique no mundo da página), `editor.js` (interface), `language.js` (autocomplete), `snippets.js`, `capture.js` e `catalog.js` (metadados do formulário e do processo), `codemirror.js` (biblioteca gerada), opções e licenças de terceiros.
 - `src/codemirror.js`: entrada do `npm run build`, que gera `extension/codemirror.js`.
 - `tests/`: laboratório fictício (`lab.html`, `native_lab.py`) e testes. Sem material corporativo.
-- `npm ci && npm test`: testes de lógica. Com Playwright para Python: `tests/test_native.py` (extensão real sobre um editor fictício), `tests/test_extension.py` (ativação e opções), `tests/test_browser.py` e `tests/test_visual.py`. Indique o navegador em `CHROMIUM_BIN` se necessário.
+- `npm ci && npm test`: testes de lógica. Com Playwright para Python: `tests/test_native.py` (extensão real sobre um editor fictício), `tests/test_extension.py` (ativação e opções), `tests/test_browser.py`, `tests/test_visual.py` e `tests/test_transition.py` (filma o que o navegador pinta nas transições; precisa de Pillow e NumPy). Indique o navegador em `CHROMIUM_BIN` se necessário.
 - Pacote: compacte só o conteúdo de `extension/`.
 
 ## Histórico
 
+- **0.8.2:** o fundo do tema não sai entre tentativas; começa antes da primeira pintura; cobre popup, nova guia e frameset fora do endereço do editor; desistência rápida quando a IDE não pode assumir; testes que filmam as transições.
 - **0.8.1:** abertura automática não se perde ao reiniciar o navegador ou recarregar a extensão; reconhece a regra em popup, nova guia e frame pelo campo `preEditor_tx`; não depende do fim do carregamento da página; revogação remove o registro.
 - **0.8.0:** fundo do tema na abertura e durante diálogos internos; documentação e versão consolidadas.
 - **0.7.0:** identidade visual (busca compacta, cores neutras, fonte pelo tema, guias de indentação); correções de autocomplete (variável e operador `E` preservados) e de indentação de `SE … FIM` numa linha; Ctrl+K rápido em páginas pesadas; painel ao lado do popup não trava mais a IDE.

@@ -108,14 +108,19 @@
     const candidates = named.length ? named : nodes;
     return candidates.length === 1 ? candidates[0] : null;
   }
-  // Documento mais externo que ainda é o editor de regras, nunca a aplicação em volta.
+  // Documento mais externo que ainda é o editor de regras, nunca a aplicação em volta. Fora do
+  // endereço do editor (popup, nova guia), sobe pelos framesets logo acima: são só a moldura da
+  // regra, com a ribbon num frame vizinho.
   function editorSurface(source) {
-    let doc = source.ownerDocument, current = doc.defaultView;
+    let doc = source.ownerDocument, current = doc.defaultView, framed = true;
     for (let depth = 0; depth < 15; depth++) {
       try {
         if (!current || current === current.parent) break;
         current = current.parent;
-        if (/\/generic\/gn_editor(?:\/|$)/i.test(new URL(current.location.href).pathname)) doc = current.document;
+        const editor = /\/generic\/gn_editor(?:\/|$)/i.test(new URL(current.location.href).pathname);
+        const frameset = !!current.document.querySelector(":root>frameset");
+        framed = framed && (editor || frameset);
+        if (editor || framed) doc = current.document;
       } catch { break; }
     }
     return doc;
