@@ -1,22 +1,95 @@
 """Transições filmadas: o que o navegador pinta da abertura da regra até a IDE, nos diálogos e na recarga.
 
 Cada cenário grava os quadros (CDP screencast) e falha se algum mostrar o editor original ou a
-ribbon dentro da janela da regra. Laboratório fictício (native_lab.py); não comprova o SESuite real.
+ribbon dentro da janela da regra, com tema escuro e claro. O editor fictício é pintado de magenta,
+cor que nenhum tema usa: qualquer bloco dessa cor num quadro é vazamento. Laboratório fictício (native_lab.py); não comprova o SESuite real.
 Uso: python tests/test_transition.py [cenário ...]
 """
 import os
 import sys
 import traceback
+from base64 import b64decode
+from io import BytesIO
 from time import monotonic
+import numpy as np
+from PIL import Image
 from playwright.sync_api import sync_playwright
 from browser_support import extension_context
-from film import Film
 from native_lab import CODE, Lab
 
 lab = Lab()
-DARK = "data:text/html,<body style='background:%23282a36'>"
+lab.mark = True
+# Cada cenário roda com um tema escuro e um claro: o vazamento é medido pela cor do editor fictício.
+THEMES = {"escuro": "#282a36", "claro": "#fafafa"}
+theme = {"bg": THEMES["escuro"]}
+
 OTHER = lab.base + "/regra/{}?x=1"  # mesma regra fora do endereço do editor (popup, nova guia)
 IDE = ".cm-content[contenteditable=true]"
+
+
+def themed():
+    return "data:text/html,<body style='background:" + theme["bg"].replace("#", "%23") + "'>"
+
+
+
+class Film:
+    """Grava o que o navegador pinta (CDP screencast) e aponta quadros com o editor fictício à mostra."""
+
+    def __init__(self, page):
+        self.page, self.frames = page, []
+        self.cdp = page.context.new_cdp_session(page)
+        self.cdp.on("Page.screencastFrame", self._frame)
+        self.cdp.send("Page.startScreencast", {"format": "png", "everyNthFrame": 1})
+
+    def _frame(self, event):
+        self.frames.append((monotonic(), event["data"]))
+        try:
+            self.cdp.send("Page.screencastFrameAck", {"sessionId": event["sessionId"]})
+        except Exception:
+            pass
+
+    def stop(self):
+        try:
+            self.cdp.send("Page.stopScreencast")
+        except Exception:
+            pass
+
+    @staticmethod
+    def blocks(data, allowed=(), region=None):
+        """Blocos 16x16 fora das áreas permitidas: (magenta, branco liso).
+
+        Magenta: o editor fictício (fundo, ribbon, campo, apresentação), em qualquer tema.
+        Branco liso: frame ainda sem documento pintado; só conta com tema escuro."""
+        rgb = np.asarray(Image.open(BytesIO(b64decode(data))).convert("RGB"), dtype=np.int16)
+        h, w = rgb.shape[0] // 16 * 16, rgb.shape[1] // 16 * 16
+        tiles = lambda a: a[:h, :w].reshape(h // 16, 16, w // 16, 16).swapaxes(1, 2)
+        r, g, b = (tiles(rgb[:, :, i]) for i in range(3))
+        magenta = ((r > 200) & (g < 70) & (b > 200)).mean(axis=(2, 3)) > 0.2
+        light = (r + g + b) / 3
+        blank = (light.mean(axis=(2, 3)) > 170) & (light.min(axis=(2, 3)) > 110)
+        x0, y0, x1, y1 = region or (0, 0, w, h)
+        count = [0, 0]
+        for i, grid in enumerate((magenta, blank)):
+            for by, bx in zip(*np.nonzero(grid)):
+                cx, cy = bx * 16 + 8, by * 16 + 8
+                if x0 <= cx < x1 and y0 <= cy < y1 and not any(a[0] <= cx < a[2] and a[1] <= cy < a[3] for a in allowed):
+                    count[i] += 1
+        return tuple(count)
+
+    def leaks(self, since=0, allowed=(), region=None, blank=False):
+        """Quadros com o editor fictício à mostra (ou, com blank e tema escuro, branco liso)."""
+        out = []
+        for t, data in self.frames:
+            if t < since:
+                continue
+            marked, empty = self.blocks(data, allowed, region)
+            if marked or (blank and theme["bg"] == THEMES["escuro"] and empty > 2):
+                out.append((round(t - since, 2), marked, empty))
+        return out
+
+    def save(self, path, since=0):
+        for i, (t, data) in enumerate(f for f in self.frames if f[0] >= since):
+            open(f"{path}-{i:03d}.png", "wb").write(b64decode(data))
 
 
 def ide_frame(page, timeout=15):
@@ -44,7 +117,7 @@ def clean(film, since, name, **area):
 
 def opening(page, url, name, wait=True, **area):
     lab.reset()
-    page.goto(DARK)
+    page.goto(themed())
     film = Film(page)
     start = monotonic()
     page.goto(url, wait_until="commit")
@@ -71,6 +144,11 @@ def editor_tardio(page):
     opening(page, lab.url(late=1500), "editor tardio", blank=True)
 
 
+def montagem_assincrona(page):
+    # Ribbon e apresentação montadas 5 s depois do load: a IDE espera, coberta, e abre.
+    opening(page, lab.url(mount=5000), "montagem assíncrona", blank=True)
+
+
 def outro_endereco(page):
     opening(page, OTHER.format("editor_frame.php"), "outro endereço", blank=True)
 
@@ -89,7 +167,7 @@ def iframe_na_aplicacao(page):
     lab.reset()
     page.goto(lab.base + "/app?classname=formeditor")
     box = page.locator("iframe").bounding_box()
-    page.goto(DARK)
+    page.goto(themed())
     # Interior do iframe: a borda dele é da aplicação.
     region = (box["x"] + 10, box["y"] + 10, box["x"] + box["width"] - 10, box["y"] + box["height"] - 10)
     # O iframe vazio, antes do documento da regra chegar, é da aplicação: conta só o conteúdo.
@@ -103,7 +181,7 @@ def popup_separado(page):
     with ctx.expect_page() as info:
         page.evaluate("()=>{window.rule=window.open('about:blank','regra','popup,width=800,height=600')}")
     popup = info.value
-    popup.evaluate("()=>document.body.style.background='#282a36'")
+    popup.evaluate("bg=>document.body.style.background=bg", theme["bg"])
     lab.reset()
     film = Film(popup)
     start = monotonic()
@@ -122,7 +200,7 @@ def popup_escrito(page):
     with ctx.expect_page() as info:
         page.evaluate("()=>{window.rule=window.open('','vazia','popup,width=800,height=600')}")
     popup = info.value
-    popup.evaluate("()=>document.body.style.background='#282a36'")
+    popup.evaluate("bg=>document.body.style.background=bg", theme["bg"])
     lab.reset()
     film = Film(popup)
     start = monotonic()
@@ -202,12 +280,12 @@ def dialogo_externo(page):
 
 
 def falha_libera_a_pagina(page):
-    # Sem botão Salvar a IDE não assume: o fundo sai e o original volta logo, sem bloquear a página.
+    # Sem botão Salvar a IDE não assume: depois da espera pela montagem, o fundo sai e o original volta.
     lab.reset()
     page.goto(lab.url(nosave=1))
     start = monotonic()
     page.wait_for_function("()=>getComputedStyle(document.documentElement,'::after').content==='none'", timeout=12000)
-    assert monotonic() - start < 8, monotonic() - start
+    assert monotonic() - start < 14, monotonic() - start
     assert page.locator(".seide-cover").count() == 0 and page.locator("#preEditor_tx").is_visible()
 
 
@@ -220,9 +298,10 @@ def outra_pagina_sem_regra(page):
     page.wait_for_timeout(1500)
     assert page.evaluate("()=>getComputedStyle(document.documentElement,'::after').content") == "none"
     assert page.locator("text=Verificar erros").is_visible()
+    worker.evaluate("async()=>{const {autoPaths=[]}=await chrome.storage.local.get('autoPaths');await chrome.storage.local.set({autoPaths:autoPaths.filter(p=>p!=='/ribbon')})}")
 
 
-SCENARIOS = [janela_normal, frameset_do_editor, carregamento_lento, editor_tardio, outro_endereco,
+SCENARIOS = [janela_normal, frameset_do_editor, carregamento_lento, editor_tardio, montagem_assincrona, outro_endereco,
              frameset_em_outro_endereco, iframe_na_aplicacao, popup_separado, popup_escrito, nova_guia,
              recarga_apos_salvar, dialogo_interno, dialogo_externo, falha_libera_a_pagina, outra_pagina_sem_regra]
 
@@ -230,7 +309,9 @@ names = sys.argv[1:]
 chosen = [s for s in SCENARIOS if not names or s.__name__ in names]
 assert chosen, "nenhum cenário com esse nome"
 failures = []
-with sync_playwright() as p, extension_context(p, authorize=lab.base) as (ctx, worker):
+
+
+def run(ctx, label):
     for scenario in chosen:
         page = ctx.new_page()
         page.set_viewport_size({"width": 800, "height": 600})
@@ -239,14 +320,21 @@ with sync_playwright() as p, extension_context(p, authorize=lab.base) as (ctx, w
         start = monotonic()
         try:
             scenario(page)
-            print(f"PASS {scenario.__name__} ({monotonic() - start:.1f} s)", flush=True)
+            print(f"PASS {scenario.__name__}, tema {label} ({monotonic() - start:.1f} s)", flush=True)
         except Exception as e:
-            failures.append(scenario.__name__)
+            failures.append(f"{scenario.__name__} ({label})")
             where = [f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename == __file__]
-            print("FAIL", scenario.__name__, "linhas", where, type(e).__name__, str(e).split("Call log")[0].strip()[:300], flush=True)
+            print("FAIL", scenario.__name__, label, "linhas", where, type(e).__name__, str(e).split("Call log")[0].strip()[:300], flush=True)
         try:
             page.close(run_before_unload=False)
         except Exception:
             pass
+
+
+with sync_playwright() as p, extension_context(p, authorize=lab.base) as (ctx, worker):
+    for label, bg in THEMES.items():
+        theme["bg"] = bg
+        worker.evaluate("async bg=>{const {settings={}}=await chrome.storage.local.get('settings');await chrome.storage.local.set({settings:{...settings,background:bg}})}", bg)
+        run(ctx, label)
 if failures:
     sys.exit("Falharam: " + ", ".join(failures))

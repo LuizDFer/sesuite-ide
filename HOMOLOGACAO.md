@@ -1,11 +1,11 @@
-# Homologação no SESuite — 0.8.2
+# Homologação no SESuite — 0.8.3
 
-Cerca de 45 minutos. A 0.7.0 (`experimental/visual-070`) passou pelos itens já testados no SESuite real sem problemas relatados; a 0.8.0 muda só a transição visual (seção E) e a documentação. Repita os itens 1 a 7 e faça a seção E. A 0.8.1 muda a abertura automática e o reconhecimento da janela (seção F); a 0.8.2, a cobertura nas transições (seção G). Use um **formulário e uma regra descartáveis**, em ambiente autorizado. Guarde antes uma cópia do texto da regra.
+Cerca de 45 minutos. A 0.7.0 (`experimental/visual-070`) passou pelos itens já testados no SESuite real sem problemas relatados; a 0.8.0 muda só a transição visual (seção E) e a documentação. Repita os itens 1 a 7 e faça a seção E. A 0.8.1 muda a abertura automática e o reconhecimento da janela (seção F); a 0.8.2 e a 0.8.3, a cobertura nas transições (seção G). Use um **formulário e uma regra descartáveis**, em ambiente autorizado. Guarde antes uma cópia do texto da regra.
 
 ## Preparar
 
 1. Desative as extensões SESuite Autocomplete e Smart Tools avulsas.
-2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser a do `manifest.json`: 0.8.2 nesta branch (0.8.0 na `main`; 0.8.1 em `claude/wonderful-planck-pbtdj3`). Para voltar à anterior, carregue a pasta `extension` da branch `experimental/visual-070` (0.7.0).
+2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser a do `manifest.json`: 0.8.3 nesta branch (0.8.0 na `main`; 0.8.1 em `claude/wonderful-planck-pbtdj3`). Para voltar à anterior, carregue a pasta `extension` da branch `experimental/visual-070` (0.7.0).
 3. Regra de teste, trocando `fdTeste` por um fieldset do formulário. Não use funções aninhadas, como `DIA(HOJE())`: o sesuite-mcp registra que elas não compilam.
 
 ```
@@ -98,7 +98,7 @@ Autorize o endereço uma vez nas opções antes de começar.
 
 Se uma janela de regra não abrir sozinha, anote como ela foi aberta (popup, guia, frame) e o que o ícone mostra ao passar o mouse.
 
-## G. Cobertura nas transições (novo na 0.8.2)
+## G. Cobertura nas transições (novo na 0.8.2 e 0.8.3)
 
 Em todos os itens, o editor original e a ribbon não podem aparecer nem por um instante. Se aparecerem, anote o item e em que momento (abrindo, entre a abertura e a IDE, no diálogo, depois de salvar).
 
@@ -111,6 +111,7 @@ Em todos os itens, o editor original e a ribbon não podem aparecer nem por um i
 | 46 | Diálogo em janela própria: abrir e confirmar | A IDE continua atrás; ao fechar, a IDE com a alteração | |
 | 47 | Ctrl+S (a janela recarrega), três vezes | Fundo do tema até a IDE voltar | |
 | 48 | Uma tela do SESuite que não é regra | Aparece normalmente, sem fundo | |
+| 49 | Abrir uma regra logo depois de entrar no SESuite (cache vazio) | Fundo do tema até a IDE; o original não aparece mesmo se a ribbon demorar a montar | |
 
 ## Se aparecer uma barra com duas opções
 

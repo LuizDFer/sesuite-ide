@@ -1,7 +1,7 @@
 name: Editor checks
 on:
   push:
-    branches: [main, experimental/visual-070]
+    branches: [main, experimental/visual-070, 'claude/**']
   workflow_dispatch:
 permissions:
   contents: read

@@ -72,9 +72,14 @@
   // um recurso pendente não segura a abertura e document.write não apaga a espera.
   while(document.readyState==="loading")await sleep(50);
   for(let waited=0;document.readyState!=="complete"&&waited<3000;waited+=100)await sleep(100);
+  // Carregada não quer dizer pronta: o SESuite pode montar ribbon e apresentação depois. A recusa
+  // definitiva só vale depois de 8 s com a página carregada; até lá tenta de novo, coberta.
+  let loadedAt=0;
+  const settled=()=>document.readyState!=="complete"?0:Date.now()-(loadedAt||=Date.now());
   for(const delay of [0,300,700,1000,2000,4000,7000]){
     await sleep(delay);
     if(done)return;
+    settled();
     if(!known&&!marked()){
       // Caminho lembrado que desta vez não mostra a regra: a página aparece normalmente.
       if(remembered&&document.readyState==="complete")lift();
@@ -83,7 +88,7 @@
     cover();
     const answer=await chrome.runtime.sendMessage({type:"seide:auto",loaded:document.readyState==="complete"}).catch(()=>null);
     if(answer?.open){remember().catch(()=>{});finish();return;}
-    if(!answer||answer.final){finish();return;}
+    if(!answer||answer.final&&settled()>=8000){finish();return;}
   }
   finish();
 })();

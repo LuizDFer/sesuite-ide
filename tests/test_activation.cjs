@@ -149,6 +149,7 @@ function autoPage(address,answers,{background,textareas=[],readyState="complete"
  const ctx=vm.createContext({URL,location:{href:address,pathname:new URL(address).pathname},document,__seideKnown:known,
   MutationObserver:class{constructor(f){page.mutate=f;}observe(){page.observed++;}disconnect(){page.observed=0;}},
   clearTimeout(){},
+  Date:{now:()=>1e12+page.waited},
   setTimeout:(f,ms)=>{if(ms===20000){page.safety=ms;page.expire=f;return 1;}page.waited+=ms;page.onWait?.(ms);f();},
   chrome:{storage:{local:{get:async()=>({settings:{background}}),set:async x=>{page.stored=x;}}},
    runtime:{sendMessage:async()=>{page.veiled.push(page.sheets.map(x=>x.css));const a=answers[page.sent++];return a===undefined?{open:false}:a;}}}});
@@ -184,10 +185,13 @@ test("the theme background stays between attempts and leaves only when the IDE o
  await page.run;
  assert.equal(page.veiled.length,3);assert.ok(page.veiled.every(x=>x.length===1&&/background:#101010/.test(x[0])));
  assert.equal(page.sheets.length,0);assert.equal(page.safety,20000);
- // Desistência definitiva (página carregada, sem as partes do editor) ou extensão sem resposta: sai na hora.
- for(const answer of [{open:false,final:true},null]){
-  const quit=autoPage(url,[answer]);await quit.run;assert.equal(quit.sent,1);assert.equal(quit.sheets.length,0);
- }
+ // Extensão sem resposta: sai na hora.
+ const silent=autoPage(url,[null]);await silent.run;assert.equal(silent.sent,1);assert.equal(silent.sheets.length,0);
+ // Recusa definitiva (página carregada, sem as partes do editor): só vale depois de 8 s carregada,
+ // porque o SESuite pode montar ribbon e apresentação depois do load.
+ const FINAL={open:false,final:true};
+ const quit=autoPage(url,Array(7).fill(FINAL));await quit.run;assert.equal(quit.sent,6);assert.equal(quit.waited,8000);assert.equal(quit.sheets.length,0);
+ const late=autoPage(url,[FINAL,FINAL,YES]);await late.run;assert.equal(late.sent,3);assert.equal(JSON.stringify(late.veiled.map(x=>x.length)),"[1,1,1]");
  // Esgotadas as tentativas, o original volta.
  const tired=autoPage(url,[]);await tired.run;assert.equal(tired.sent,7);assert.equal(tired.sheets.length,0);
  const bad=autoPage(url,[YES],{background:"red;}body{display:none"});await bad.run;assert.match(bad.veiled[0][0],/background:#282a36;/);

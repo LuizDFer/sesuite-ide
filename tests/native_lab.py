@@ -106,6 +106,11 @@ function nativeSave(exit){
   document.getElementById('txformula').value=model;document.getElementById('sair').value=exit?1:0;document.getElementById('f').submit();}
 function nativeCheck(){if(model.includes('ERRO'))alert("PARÂMETRO INVÁLIDO: 'ERRO' Linha - 1");else document.getElementById('status').textContent='Nenhum erro encontrado.';}
 window.addEventListener('DOMContentLoaded',()=>{
+  // Componentes montados depois do load (ribbon e apresentação), como uma tela assíncrona.
+  if(+opt.mount){
+    const parts=[document.querySelector('table'),box()].filter(Boolean);for(const el of parts)el.remove();
+    return window.addEventListener('load',()=>setTimeout(()=>{document.body.prepend(parts[0]);document.body.append(...parts.slice(1));start();},+opt.mount));
+  }
   if(!+opt.late)return start();
   const parts=[area(),box()];for(const el of parts)el.remove();
   setTimeout(()=>{document.body.append(...parts);start();},+opt.late);
@@ -120,9 +125,13 @@ function start(){
 """
 
 
+MARK = "<style>html,body,textarea,table,td,button,#apresentacao,#status{background:#f0f!important}</style>"
+
+
 class Lab:
     def __init__(self):
         self.stored, self.saves, self.requests = CODE, 0, []
+        self.mark = False  # pinta o editor fictício de magenta, cor que nenhum tema usa (test_transition)
         lab = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -130,6 +139,8 @@ class Lab:
                 self.send_response(status)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.end_headers()
+                if lab.mark and body and urlsplit(self.path).path != "/app":  # a aplicação em volta não é o editor
+                    body = MARK + body
                 self.wfile.write(body.encode())
 
             def do_GET(self):
@@ -138,7 +149,7 @@ class Lab:
                 lab.requests.append(url.path)
                 opt = {"trigger": q.get("trigger", "keyup"), "dialog": q.get("dialog", "popup"), "click": q.get("click", "onclick"),
                        "save": q.get("save", ""), "delay": q.get("delay", "0"), "late": q.get("late", "0"), "spaces": q.get("spaces", ""),
-                       "period": q.get("period", "200")}
+                       "period": q.get("period", "200"), "mount": q.get("mount", "0")}
                 # Página pesada: blocos de aplicação/ribbon com texto, títulos e manipuladores, como uma tela real carregada.
                 heavy = "".join(f'<div class="bloco"><span title="Ação {i}" onclick="void 0">Ação {i}</span><a href="#{i}">item</a><img alt="ícone {i}" width="1" height="1"></div>' for i in range(int(q.get("heavy", "0"))))
                 query = html.escape(url.query)

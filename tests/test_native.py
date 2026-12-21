@@ -204,7 +204,8 @@ def falhas(page):
     def preserved(name, code=CODE, **options):
         lab.reset(code)
         page.goto(lab.url(**options))
-        page.wait_for_timeout(4200)
+        # A desistência espera uma possível montagem assíncrona (8 s com a página carregada); nunca prende a página.
+        editor_frame(page).wait_for_function(VEU + "==='none'", timeout=14000)
         assert page.locator(".seide-cover").count() == 0
         assert editor_frame(page).evaluate("area().value") == code
         assert editor_frame(page).evaluate(VEU) == "none", "fundo da abertura ficou sobre o original"
