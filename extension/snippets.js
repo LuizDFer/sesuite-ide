@@ -15,9 +15,10 @@
       return "VALORCAMPO("+[cat.table,f.column].map(quote).join(";")+")";
     return "";
   };
+  // Só campos com uso confirmado no layout e fieldset associado; sem isso o fieldset fica sinalizado.
   function candidates(cat,id) {
-    if(!safe(cat.table))return [];
-    const valid=(cat.groupFields||cat.fields).filter(f=>f.hidden!==true&&f.parents?.includes(id)&&readValue(cat,f));
+    if(!safe(cat.table)||cat.groups.find(g=>g.id===id)?.placed===false)return [];
+    const valid=(cat.groupFields||cat.fields).filter(f=>f.placed!==false&&f.hidden!==true&&f.parents?.includes(id)&&readValue(cat,f));
     const rank=f=>(f.parents[0]===id?0:20)-(/executor|solicitante|data|hora/i.test(f.label+" "+f.key)?5:0);
     valid.sort((a,b)=>rank(a)-rank(b)||a.key.localeCompare(b.key));
     const scalar=valid.filter(f=>f.type!=="1"),lists=valid.filter(f=>f.type==="1");

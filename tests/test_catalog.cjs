@@ -125,3 +125,143 @@ test("variables for fallback do not overwrite another group ID; load stays simpl
   assert.match(code,/fdCadastro_3 = VALORCAMPO/);assert.match(code,/fdCadastro_2 = VALORCAMPO\('teste';'valor'\)/);
   assert.doesNotMatch(S.generate(normalized(doc),"load"),/NULO|SENAO|x = 0/);
 });
+
+// Uso real no formulário: designer da mesma revisão é o layout atual; export salvo pode estar defasado.
+function cafe(doc){
+  // Designer com os mesmos itens e posições do export (cafeX...), como no layout aberto.
+  return {revision:"rev_teste_001",entity:"ent_teste_001",items:Object.entries(doc.form.itemList).map(([k,x])=>({
+    oid:x.oid||k,idstruct:x.idstruct,fgtype:x.fgtype,oidattributemodel:x.oidattributemodel,oidreference:x.oidreference,
+    oidattmodeltoview:x.oidattmodeltoview,fgrequired:x.fgrequired,fghidden:x.fghidden,
+    ...(x.vlposx?{cafeX:+x.vlposx,cafeY:+x.vlposy,cafeWidth:+x.vlwidth,cafeHeight:+x.vlheight}:{})}))};
+}
+const crossed=(doc,raw)=>C.catalog(C.reconcile(C.normalizeExport(doc),C.normalizeDesigner(raw)));
+function withRemoved(){
+  const doc=formWithGeometry();doc.form.itemList.f1.fgrequired="2";
+  doc.form.AttListData.old={oidattrmodel:"old",idname:"antigo"};
+  const raw=cafe(doc);
+  // Só no export salvo: removido do layout no designer, obrigatório e dentro do quadro de fdCadastro.
+  doc.form.itemList.old={oid:"old",idstruct:"iptAntigo",fgtype:"3",oidattributemodel:"old",fgrequired:"1",...geometry(10,80,100,25)};
+  return {doc,raw};
+}
+test("removed field: only in the saved export, never a show candidate, still available for filled and autocomplete",()=>{
+  const {doc,raw}=withRemoved(),c=crossed(doc,raw);
+  const code=S.generate(c,"show fdCadastro");
+  assert.match(code,/VALORCAMPO\('teste';'parecer'\)/);assert.doesNotMatch(code,/antigo/);
+  const old=c.fields.find(x=>x.key==="antigo");
+  assert.equal(old.placed,false);assert.deepEqual(old.parents,[]);assert.ok(c.warnings.some(w=>/apenas no export salvo: iptAntigo/.test(w)));
+  // Seleção manual continua possível.
+  assert.match(S.generate(c,"filled fdCadastro antigo"),/fdCadastro = VALORCAMPO\('teste';'antigo'\)/);
+  // Sozinho no fieldset: o fieldset é sinalizado, nada é inventado.
+  delete doc.form.itemList.f1;raw.items=raw.items.filter(x=>x.oid!=="f1");
+  const p=S.plan(crossed(doc,raw),"show");
+  assert.deepEqual(p.missing,["fdCadastro"]);assert.doesNotMatch(p.code,/antigo|fdCadastro =/);
+});
+test("removed occurrence of a column does not make the placed one required or move it",()=>{
+  const {doc,raw}=withRemoved();
+  // Mesma coluna (parecer) também numa ocorrência antiga, obrigatória, em fdAnalise.
+  doc.form.itemList.old={oid:"old",idstruct:"iptParecerAntigo",fgtype:"3",oidattributemodel:"attr1",fgrequired:"1",...geometry(10,420,100,25)};
+  const f=crossed(doc,raw).fields.find(x=>x.key==="parecer");
+  assert.equal(f.required,false);assert.deepEqual(f.parents,["fdCadastro"]);assert.notEqual(f.placed,false);
+});
+test("removed fieldset: no frame for other fields and show signals it instead of guessing",()=>{
+  const doc=formWithGeometry(),raw=cafe(doc);
+  doc.form.itemList.gOld={oid:"gOld",idstruct:"fdAntigo",fgtype:"7",...geometry(0,20,300,100)};
+  const c=crossed(doc,raw);
+  // O fieldset removido envolvia parecer: a associação continua só com o que está no layout.
+  assert.deepEqual(c.groupFields.find(x=>x.key==="parecer").parents,["fdCadastro"]);
+  const p=S.plan(c,"show fdAntigo fdCadastro");
+  assert.deepEqual(p.missing,["fdAntigo"]);assert.match(p.code,/fdCadastro = VALORCAMPO/);
+});
+test("table attributes without a component, or components without placement, are not used fields",()=>{
+  const doc=formWithGeometry();
+  doc.form.AttListData.solto={oidattrmodel:"solto",idname:"executor"};       // atributo da tabela, sem componente
+  doc.form.AttListData.semlugar={oidattrmodel:"semlugar",idname:"solicitante"};
+  doc.form.itemList.x={idstruct:"iptSemLugar",fgtype:"3",oidattributemodel:"semlugar",fgrequired:"1"}; // sem posição nem estrutura
+  const c=normalized(doc);
+  assert.ok(!c.fields.some(x=>x.key==="executor"));
+  assert.deepEqual(c.groupFields.find(x=>x.key==="solicitante").parents,[]);
+  assert.doesNotMatch(S.generate(c,"show"),/executor|solicitante/);
+});
+test("nested fieldsets by structure (designer references), not by position",()=>{
+  const doc=formWithGeometry(),it=doc.form.itemList;
+  // Posições enganosas: tudo empilhado no mesmo lugar.
+  for(const k of ["g1","g2","f1","f2","f3"])Object.assign(it[k],geometry(0,0,400,400));
+  it.f1.fgrequired="2";it.f3.fgrequired="2";
+  const raw=cafe(doc);
+  // fdAnalise dentro de fdCadastro; valor em fdAnalise; parecer direto em fdCadastro.
+  const by=Object.fromEntries(raw.items.map(x=>[x.oid,x]));
+  by.g2.links={cafeParent:"g1"};by.f1.links={cafeParent:"g1"};by.f2.links={cafeParent:"g2"};by.f3.links={cafeParent:"g2"};
+  const c=crossed(doc,raw),of=k=>c.groupFields.find(x=>x.key===k);
+  assert.deepEqual(of("valor").parents,["fdAnalise","fdCadastro"]);assert.deepEqual(of("parecer").parents,["fdCadastro"]);
+  assert.equal(of("valor").association,"estrutura");
+  // fdCadastro prefere o campo direto; fdAnalise usa o seu.
+  assert.match(S.generate(c,"show fdCadastro").split("\n")[0],/fdCadastro = VALORCAMPO\('teste';'parecer'\)/);
+  assert.match(S.generate(c,"show fdAnalise").split("\n")[0],/fdAnalise = VALORCAMPO\('teste';'valor'\)/);
+});
+test("references that are not a parent relation (tab order to fields, cycles) are ignored",()=>{
+  const doc=formWithGeometry(),raw=cafe(doc),by=Object.fromEntries(raw.items.map(x=>[x.oid,x]));
+  // Próximo campo na tabulação aponta para campos: não é pai; vale a posição.
+  by.f1.links={cafeNext:"f2"};by.f2.links={cafeNext:"f3"};by.g1.links={cafeNext:"g2"};
+  const c=crossed(doc,raw);
+  assert.deepEqual(c.groupFields.find(x=>x.key==="parecer").parents,["fdCadastro"]);assert.equal(c.groupFields.find(x=>x.key==="parecer").association,"posição");
+  // Ciclo entre fieldsets: não é árvore.
+  by.f1.links={p:"g1"};by.g1.links={p:"g2"};by.g2.links={p:"g1"};
+  assert.equal(crossed(doc,raw).groupFields.find(x=>x.key==="parecer").association,"posição");
+});
+test("divergent sources: the open designer wins over the saved export; disagreeing structure signals",()=>{
+  const doc=formWithGeometry(),raw=cafe(doc);
+  // No designer, parecer foi movido para fdAnalise (mesma revisão, ainda não salvo).
+  Object.assign(raw.items.find(x=>x.oid==="f1"),{cafeX:10,cafeY:420});
+  const moved=crossed(doc,raw);
+  assert.deepEqual(moved.groupFields.find(x=>x.key==="parecer").parents,["fdAnalise"]);
+  // Estrutura do designer contra a do export: vale o designer.
+  const it=doc.form.itemList;it.f1.cafeParent="g1";it.f2.cafeParent="g2";it.f3.cafeParent="g2";
+  const r2=cafe(doc),by=Object.fromEntries(r2.items.map(x=>[x.oid,x]));
+  by.f1.links={owner:"g2"};by.f2.links={owner:"g2"};by.f3.links={owner:"g2"};
+  assert.deepEqual(crossed(doc,r2).groupFields.find(x=>x.key==="parecer").parents,["fdAnalise"]);
+  // Duas referências do designer que discordam: nenhum fieldset é inventado.
+  by.f1.links={owner:"g2",container:"g1"};by.f2.links={owner:"g2",container:"g2"};
+  const amb=crossed(doc,r2);
+  assert.deepEqual(amb.groupFields.find(x=>x.key==="parecer").parents,[]);assert.ok(amb.warnings.some(w=>/divergentes/.test(w)));
+  assert.throws(()=>S.plan(amb,"show"),/Sem campos associados.*fdCadastro, fdAnalise/);
+  // Revisões diferentes: o designer não é usado.
+  const other=cafe(formWithGeometry());other.revision="outra";
+  assert.ok(crossed(formWithGeometry(),other).warnings.some(w=>/Revisões não coincidem/.test(w)));
+});
+test("export structure by OID reference is used when there is no designer; responsive positions are not",()=>{
+  const doc=formWithGeometry(),it=doc.form.itemList;
+  doc.form.formData.rev_teste_001.fgresponsiveform="1";
+  // Responsivo sem estrutura: as posições não associam; o show sinaliza.
+  const flat=normalized(doc);
+  assert.deepEqual(flat.groupFields.find(x=>x.key==="parecer").parents,[]);
+  assert.ok(flat.warnings.some(w=>/responsivo/.test(w)));
+  assert.throws(()=>S.generate(flat,"show"),/Sem campos associados/);
+  // Com referência de pai (OID do contêiner), inclusive por uma linha intermediária do layout.
+  it.row={oid:"row",idstruct:"linha1",fgtype:"99",oidparentitem:"g1"};
+  Object.assign(it.f1,{oid:"f1",oidparentitem:"row"});Object.assign(it.f2,{oid:"f2",oidparentitem:"g2"});Object.assign(it.f3,{oid:"f3",oidparentitem:"g2"});
+  Object.assign(it.g1,{oid:"g1"});Object.assign(it.g2,{oid:"g2"});
+  const c=normalized(doc);
+  assert.deepEqual(c.groupFields.find(x=>x.key==="parecer").parents,["fdCadastro"]);
+  assert.match(S.generate(c,"show fdCadastro"),/VALORCAMPO\('teste';'parecer'\)/);
+});
+test("hidden by design or by rules is not removed: stays placed and in the catalog",()=>{
+  const doc=formWithGeometry();doc.form.itemList.f2.fghidden="1";
+  const raw=cafe(doc);raw.items.find(x=>x.oid==="f2").cafeHidden=true;
+  const c=crossed(doc,raw),v=c.fields.find(x=>x.key==="valor");
+  assert.notEqual(v.placed,false);assert.equal(v.hidden,true);assert.deepEqual(v.parents,["fdAnalise"]);
+  assert.ok(!c.warnings.some(w=>/valor|txtValor/.test(w)));
+});
+test("show preference order is preserved: keyword required, other required, required list, then up to five with OU",()=>{
+  const doc=formWithGeometry(),form=doc.form;form.itemList.f1.fgrequired="2";
+  form.referenceList={r:{oid:"r",idname:"lista"}};
+  const add=(k,col,type,req,y,extra={})=>{form.AttListData[k]={oidattrmodel:k,idname:col};form.itemList[k]={idstruct:"ipt"+k,fgtype:type,oidattributemodel:k,fgrequired:req,...geometry(200,y,80,20),...extra};};
+  add("a","codigo","3","1",30);add("b","dataabertura","14","1",60);
+  add("l","situacao","1","1",90,{oidreference:"r",oidattmodeltoview:"attr1"});
+  const pick=()=>S.generate(crossed(doc,cafe(doc)),"show fdCadastro").split("\n")[0];
+  assert.match(pick(),/'dataabertura'/);
+  form.itemList.b.fgrequired="2";assert.match(pick(),/'codigo'/);
+  form.itemList.a.fgrequired="2";assert.match(pick(),/VALORLISTA\('teste';'lista';'parecer'\)/);
+  form.itemList.l.fgrequired="2";
+  const code=S.generate(crossed(doc,cafe(doc)),"show fdCadastro");
+  assert.ok((code.match(/VALORCAMPO/g)||[]).length<=5);assert.match(code,/ OU /);
+});

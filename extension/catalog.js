@@ -33,6 +33,17 @@
     for(const oid of conflict)map.delete(oid);
     return map;
   }
+  // Referências entre itens: propriedade cujo valor é o OID de outro item da mesma fonte. Só
+  // estrutura (identidade), nunca nome ou posição; quem decide se é relação de pai é structure().
+  function links(raw,oids,prefix,own) {
+    const out={};
+    for(const [k,v] of entries(raw)) {
+      const ref=clean(v);
+      if(!["string","number"].includes(typeof v)||!ref||ref===own||k==="oid"||!oids.has(ref))continue;
+      out[prefix+k]=ref;
+    }
+    return out;
+  }
   // Normalização
   function normalizeExport(doc) {
     const f = doc?.form;
@@ -44,21 +55,31 @@
     if (!rev?.oid) throw new Error("Revisão sem OID.");
     const cols = mapping(f.AttListData,"oidattrmodel");
     const refs = mapping(f.referenceList,"oid");
+    const oids = new Set(entries(f.itemList).map(([oid,x])=>clean(x?.oid||oid)));
     const items = entries(f.itemList).map(([oid,x])=>({
       oid:clean(x.oid || oid), id:clean(x.idstruct), label:clean(x.nmlabel), type:clean(x.fgtype),
       column:cols.get(clean(x.oidattributemodel)) || "",
       reference:refs.get(clean(x.oidreference)) || "",
       attrOid:clean(x.oidattributemodel),refOid:clean(x.oidreference),
       refCol:cols.get(clean(x.oidattmodeltoview)) || "",viewOid:clean(x.oidattmodeltoview),
-      required:flag(x.fgrequired),hidden:flag(x.fghidden),box:box(x)
+      required:flag(x.fgrequired),hidden:flag(x.fghidden),box:box(x),
+      links:{...links(x,oids,"e:",clean(x.oid||oid)),...prefixed(x.links,oids,"e:")}
     }));
+    // Formulário responsivo: posições não são do layout absoluto; não servem para associar.
     return {source:"export", revision:clean(rev.oid), entity:clean(f.oidentity),
-      table:clean(f.entityList?.[f.oidentity]?.idname), items};
+      table:clean(f.entityList?.[f.oidentity]?.idname), responsive:flag(rev.fgresponsiveform)===true, items};
+  }
+  // Referências já resolvidas na página (objeto do designer, OID ou elemento que contém o outro).
+  function prefixed(list,oids,prefix) {
+    const out={};
+    for(const [k,v] of entries(list))if(/^[#A-Za-z0-9_$-]{1,64}$/.test(k)&&oids.has(clean(v)))out[prefix+k]=clean(v);
+    return out;
   }
   function normalizeDesigner(raw) {
     if (!raw || !Array.isArray(raw.items)) throw new Error("cafeItems indisponível.");
+    const oids = new Set(raw.items.map(x=>clean(x?.oid)).filter(Boolean));
     return {source:"designer",revision:clean(raw.revision), entity:clean(raw.entity),
-      table:"", items:raw.items.map(x=>({oid:clean(x.oid),id:clean(x.idstruct),
+      table:"", items:raw.items.map(x=>({oid:clean(x.oid),id:clean(x.idstruct),links:prefixed(x.links,oids,"d:"),
         label:clean(x.nmlabel || x.cafeName),type:clean(x.fgtype),
         column:"",reference:"",attrOid:clean(x.oidattributemodel),refOid:clean(x.oidreference),
         refCol:"",viewOid:clean(x.oidattmodeltoview),required:flag(x.fgrequired)??(typeof x.cafeRequired==="boolean"?x.cafeRequired:null),
@@ -66,6 +87,7 @@
   }
   function reconcile(a,b) {
     if (!a && !b) throw new Error("Nenhuma fonte disponível.");
+    // Uma fonte só: o export salvo (ou o designer) é a única evidência de layout que existe.
     if (!a || !b) return {...(a||b), warnings:[a?"Sem conferência do designer.":"Designer sem tabela/colunas confirmadas; use IDs de grupos."]};
     if (!a.revision || !b.revision || a.revision !== b.revision) {
       return {...a, warnings:["Revisões não coincidem ou não identificadas; fontes não combinadas."]};
@@ -86,22 +108,24 @@
             (y.refOid && x.refOid && x.refOid !== y.refOid) ||
             (y.viewOid && x.viewOid && x.viewOid !== y.viewOid)) {
           warnings.push("Atributo diverge: "+(x.id||x.oid));
-          result.push({...x,column:"",reference:"",refCol:""}); continue;
+          result.push({...x,column:"",reference:"",refCol:"",links:{...y.links,...x.links}}); continue;
         }
         result.push({...y,...x,id:x.id||y.id,label:x.label||y.label,
           column:y.column,reference:y.reference,refCol:y.refCol,
           attrOid:x.attrOid||y.attrOid,refOid:x.refOid||y.refOid,viewOid:x.viewOid||y.viewOid,
-          required:x.required??y.required,hidden:x.hidden??y.hidden,box:x.box||y.box});
+          required:x.required??y.required,hidden:x.hidden??y.hidden,box:x.box||y.box,links:{...y.links,...x.links}});
       } else {
         warnings.push("Item apenas no designer: "+(x.id||x.oid||"(sem ID)"));
         result.push(x);
       }
     }
+    // Designer da mesma revisão é o layout atual. O que só está no export salvo continua no catálogo
+    // (pode existir na tabela, e o designer pode estar incompleto), mas sem uso confirmado no formulário.
     for (const y of a.items) if (!used.has(y)) {
       warnings.push("Item apenas no export salvo: "+(y.id||y.oid));
-      result.push(y);
+      result.push({...y,placed:false});
     }
-    return {source:"cruzado",revision:a.revision,entity:a.entity,table:a.table,items:result,warnings};
+    return {source:"cruzado",revision:a.revision,entity:a.entity,table:a.table,responsive:a.responsive,items:result,warnings};
   }
   // Associação espacial do designer clássico: menor quadro que contém o centro.
   const inside = (a,b) => a.left>=b.left && a.top>=b.top && a.right<=b.right && a.bottom<=b.bottom;
@@ -115,13 +139,47 @@
     if(candidates.some((p,i)=>i>0&&(!inside(candidates[i-1].box,p.box)||candidates[i-1].box.area===p.box.area)))return [];
     return candidates.map(p=>p.id);
   }
+  // Pai estrutural: uma referência que forma árvore (sem ciclos), aponta só para contêineres (nunca
+  // para um campo de dado, botão, rótulo ou imagem) e liga ao menos um item a um fieldset. Designer
+  // (layout atual) antes do export salvo; referências da mesma fonte que discordam anulam a fonte.
+  const LEAF = new Set(["1","2","3","6","10","13","14","15","17","23"]);
+  function structure(items) {
+    const byOid=new Map();
+    for(const x of items) if(x.oid) byOid.set(x.oid,byOid.has(x.oid)?null:x);
+    const chains=key=>{
+      const out=new Map();let linked=false;
+      for(const x of items){
+        const ids=[],seen=new Set([x]);
+        for(let p=byOid.get(x.links?.[key]);p;p=byOid.get(p.links?.[key])){
+          if(seen.has(p)||LEAF.has(p.type))return null;
+          seen.add(p);
+          if(p.type==="7"){ids.push(p.id);if(x.type!=="7")linked=true;}
+        }
+        if(x.links?.[key]&&!byOid.get(x.links[key]))return null;
+        out.set(x,ids);
+      }
+      return linked?out:null;
+    };
+    for(const prefix of ["d","e"]){
+      const keys=unique(items.flatMap(x=>Object.keys(x.links||{}))).filter(k=>k.startsWith(prefix));
+      const found=keys.map(chains).filter(Boolean);
+      if(!found.length)continue;
+      const same=found.every(m=>items.every(x=>JSON.stringify(m.get(x))===JSON.stringify(found[0].get(x))));
+      return same?found[0]:"ambiguous";
+    }
+    return null;
+  }
   // Catálogo
   function catalog(meta) {
     const index = meta.items;
     const count = new Map();
     for (const x of index) if(x.id) count.set(x.id,(count.get(x.id)||0)+1);
     const group = index.filter(x=>x.type==="7" && safe(x.id) && count.get(x.id)===1);
-    const panels = index.filter(x=>x.type==="7");
+    // Moldura só de fieldset presente no layout; fieldset removido não captura campos.
+    const panels = index.filter(x=>x.type==="7"&&x.placed!==false);
+    const tree = structure(index.filter(x=>x.placed!==false));
+    const parentsOf = x => x.placed===false ? [] : tree instanceof Map ? tree.get(x)||[] :
+      tree || meta.responsive ? [] : associate(x,panels);
     const graphics=index.filter(x=>["7","10","13","16","23"].includes(x.type)&&safe(x.id)&&count.get(x.id)===1);
     const buttons = index.filter(x=>x.type==="23" && safe(x.id) && count.get(x.id)===1);
     const fields = new Map(),bindings=[];
@@ -129,19 +187,24 @@
       if (["7","10","13","16","23"].includes(x.type)) continue;
       const key = x.column || x.reference;
       if(safe(key)) {
-        const item={...x,key,parents:associate(x,panels).filter(id=>group.some(g=>g.id===id))};
+        const item={...x,key,parents:parentsOf(x).filter(id=>group.some(g=>g.id===id)),
+          association:x.placed===false?"":tree instanceof Map?"estrutura":tree||meta.responsive?"":"posição"};
         bindings.push(item);
         const existing = fields.get(key);
         if (!existing) fields.set(key,item);
         else if(existing.type!==x.type || (x.attrOid && existing.attrOid && x.attrOid!==existing.attrOid) ||
           (x.refOid && existing.refOid && x.refOid!==existing.refOid))
           fields.set(key,{...existing,ambiguous:true});
+        else if(existing.placed===false&&item.placed!==false)fields.set(key,item); // vale a ocorrência do layout
+        else if(item.placed===false&&existing.placed!==false)continue;
         else fields.set(key,{...existing,parents:unique([...existing.parents,...item.parents]),
           required:existing.required===true||item.required===true?true:existing.required??item.required,
           hidden:existing.hidden===true&&item.hidden===true});
       }
     }
     const warnings=[...(meta.warnings||[])];
+    if(tree==="ambiguous")warnings.push("Referências estruturais divergentes; campos sem fieldset confirmado.");
+    if(!tree&&meta.responsive)warnings.push("Formulário responsivo sem estrutura de fieldsets; posições não são usadas.");
     for(const x of index) if(x.type==="7" && (!safe(x.id)||count.get(x.id)!==1))
       warnings.push("Fieldset sem ID válido/único: "+(x.label||x.oid));
     return {source:meta.source,revision:meta.revision,table:meta.table,

@@ -4,7 +4,7 @@ const SECatalog=require("../extension/catalog.js"),{designer}=require("./fixture
 const zip=fs.readFileSync(require.resolve("./fixture.seform")).toString("base64");
 const REV="rev_teste_001",ORIGIN="https://intranet.example";
 function harness({granted=true,bad=false,noEntity=false}={}){
-  const records={},modes=[];let now=1000000,authorized=granted;
+  const records={},modes=[],page={designer};let now=1000000,authorized=granted;
   const env={SECatalog,importScripts(){},console:{warn(){}},URL,Date:{now:()=>now},Uint8Array,atob,Map,Number,chrome:{
     permissions:{contains:async()=>authorized},
     storage:{session:{
@@ -15,12 +15,12 @@ function harness({granted=true,bad=false,noEntity=false}={}){
     scripting:{executeScript:async o=>{
       modes.push(o.args[2]);
       const local=noEntity||!o.args[2];
-      return [{result:{designer,entity:local?"":bad?"outra_entidade":"ent_teste_001",encoded:local?"":zip,error:local?"OID ausente":""}}];
+      return [{result:{designer:page.designer,entity:local?"":bad?"outra_entidade":"ent_teste_001",encoded:local?"":zip,error:local?"OID ausente":""}}];
     }}
   }};
   vm.createContext(env);vm.runInContext(fs.readFileSync(require.resolve("../extension/capture.js"),"utf8"),env);
   const capture=(rev=REV,manual=false,tab=1)=>vm.runInContext("capture",env)(tab,2,ORIGIN,rev,manual);
-  return {env,records,modes,capture,advance:ms=>now+=ms,revoke:()=>{authorized=false;}};
+  return {env,records,modes,page,capture,advance:ms=>now+=ms,revoke:()=>{authorized=false;}};
 }
 test("sem autorização do domínio: somente metadados locais, sem rede",async()=>{
   const h=harness({granted:false});
@@ -31,7 +31,27 @@ test("domínio autorizado: uma captura por revisão, reutilizada por abas e aber
   const h=harness();
   const all=await Promise.all([h.capture(),h.capture(),h.capture(REV,false,9)]);
   assert.ok(all.every(r=>r.catalog.fields.length===3));
-  await h.capture();assert.deepEqual(h.modes,[true]);
+  // Uma exportação; as aberturas seguintes só releem os metadados da janela (sem rede).
+  await h.capture();assert.equal(h.modes.filter(Boolean).length,1);assert.ok(h.modes.slice(1).every(m=>m===false));
+});
+test("layout alterado na mesma revisão aparece com o cache válido, sem nova requisição",async()=>{
+  const h=harness(),S=require("../extension/snippets.js");
+  const layout=structuredClone(designer);h.page.designer=layout;
+  const by=Object.fromEntries(layout.items.map(x=>[x.oid,x]));
+  by.f1.links={"#el":"g1"};by.f2.links={"#el":"g2"};by.f3.links={"#el":"g2"};
+  let {catalog}=await h.capture();
+  assert.deepEqual(catalog.groupFields.find(f=>f.column==="parecer").parents,["fdCadastro"]);
+  // Durante o desenvolvimento: parecer sai do layout e valor passa para fdCadastro (ainda não salvo).
+  layout.items=layout.items.filter(x=>x.oid!=="f1");by.f2.links={"#el":"g1"};
+  ({catalog}=await h.capture());
+  assert.deepEqual(h.modes,[true,false]);
+  assert.equal(catalog.fields.find(f=>f.column==="parecer").placed,false);
+  assert.deepEqual(catalog.groupFields.find(f=>f.column==="valor").parents,["fdCadastro"]);
+  const code=S.generate(catalog,"show fdCadastro");
+  assert.match(code,/'valor'/);assert.doesNotMatch(code,/'parecer'/);
+  // Janela do designer fechada (fonte incompleta): ausência não vira remoção.
+  h.page.designer=null;({catalog}=await h.capture());
+  assert.notEqual(catalog.fields.find(f=>f.column==="parecer").placed,false);
 });
 test("atualização manual respeita um minuto; cache expira em vinte, sem temporizador",async()=>{
   const h=harness();await h.capture();await h.capture(REV,true);assert.equal(h.modes.length,1);
@@ -105,7 +125,7 @@ test("loaded SEFORM schema is projected locally, no exports or discovery request
   assert.equal(requests.length,0);assert.equal(data.form.form.itemList.f1.fgrequired,"1");
   assert.equal(data.form.form.itemList.f1.unrelated,undefined);assert.equal(data.encoded,"");
   env.payload=data;
-  const cat=await vm.runInContext('normalize(payload,"rev_teste_001")',env);
+  const {catalog:cat}=await vm.runInContext('normalize(payload,"rev_teste_001")',env);
   assert.equal(cat.fields.find(f=>f.column==="parecer")?.required,true);
 });
 test("capture preserves geometric and required flags from designer, including booleans",async()=>{
@@ -120,7 +140,7 @@ test("capture preserves geometric and required flags from designer, including bo
   const data=await vm.runInContext('acquire("rev_teste_001","https://intranet.example")',env);
   assert.equal(requests.length,1);assert.equal(data.designer.items[2].cafeRequired,true);
   env.payload=data;
-  const c=await vm.runInContext('normalize(payload,"rev_teste_001")',env);
+  const {catalog:c}=await vm.runInContext('normalize(payload,"rev_teste_001")',env);
   assert.ok(c.groupFields.find(f=>f.column==="parecer")?.parents.includes("fdCadastro"));
 });
 

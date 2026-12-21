@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SESuite IDE",
-  "version": "0.8.3",
+  "version": "0.8.4",
   "description": "Edição com CodeMirror sobre o editor clássico de fórmulas do SESuite.",
   "permissions": [
     "activeTab",

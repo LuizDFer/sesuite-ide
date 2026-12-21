@@ -1,4 +1,4 @@
-# SESuite IDE 0.8.3
+# SESuite IDE 0.8.4
 
 Extensão para Chrome e Edge que troca a área de edição de regras do SESuite por um editor CodeMirror. O SESuite continua sendo o motor: diálogos, compilação, verificação de erros e gravação são dele. A extensão só conecta os dois.
 
@@ -6,7 +6,7 @@ Homologação em andamento no SESuite real: [HOMOLOGACAO.md](HOMOLOGACAO.md). A 
 
 ## Instalação
 
-1. Use a pasta `extension/` do repositório ou o pacote `sesuite-ide-0.8.3.zip`, que é a mesma pasta compactada (extraia antes).
+1. Use a pasta `extension/` do repositório ou o pacote `sesuite-ide-0.8.4.zip`, que é a mesma pasta compactada (extraia antes).
 2. Em `chrome://extensions` ou `edge://extensions`, ative o modo de desenvolvedor e clique em **Carregar sem compactação**, escolhendo a pasta extraída.
 3. Abra uma regra e clique no ícone da extensão (ou Ctrl+Shift+Y). Para abrir sozinha, informe o endereço do SESuite nas opções e clique em **Autorizar e ativar**.
 
@@ -61,6 +61,8 @@ Temas antigos continuam válidos: chave ausente ou inválida recebe o padrão.
 - **Salvamento:** apertar o botão não conta como salvo. A IDE distingue recusado, cancelado, sem resposta e confirmado, e nunca repete o comando sozinha. Só confirma quando o SESuite recarrega a regra com o texto idêntico.
 - **Rascunho:** texto não confirmado fica na memória da sessão do navegador, por aba e regra identificada, por até 8 horas. Não sobrevive ao fechamento do navegador.
 - **Falhas:** qualquer erro na montagem desfaz tudo e devolve o editor original.
+- **Campos do `show`:** só entra campo com uso confirmado no layout atual e fieldset confirmado. Com o designer da mesma revisão aberto, ele é o layout atual: o que só existe no export salvo (removido durante o desenvolvimento) fica no catálogo para `filled` e autocomplete, mas não é escolhido; fieldset removido não serve de moldura. Atributo da tabela sem componente não é campo do formulário. O fieldset de um campo vem primeiro da estrutura (referência de pai entre itens, no designer ou no export, conferida como árvore até um fieldset; fieldsets aninhados contam do mais próximo ao mais externo) e só sem estrutura da posição; em formulário responsivo a posição não é usada. Sem candidato confiável, o fieldset é apontado e nada é inventado. Oculto (no desenho ou por regra) não é removido. A ordem continua: obrigatório de executor, solicitante, data ou hora; outro obrigatório; lista obrigatória; até cinco campos com `OU`.
+- **Cache do formulário:** só o export obtido pela rede fica guardado (20 min por revisão). O designer e os metadados já carregados na janela são relidos a cada abertura, sem requisição. Se o formulário for salvo em outra janela, clique no ícone para capturar de novo.
 
 ### Fato e hipótese
 
@@ -71,6 +73,9 @@ Temas antigos continuam válidos: chave ausente ou inválida recebe o padrão.
 | A apresentação mostra o mesmo texto; só muda espaço sem significado | Hipótese. Se falhar, a IDE não abre (`ORIG`) |
 | Evento que atualiza a apresentação | Desconhecido. A ponte tenta teclas, input, change e blur e confere na tela |
 | Salvar recarrega a janela com a fórmula gravada | Visto no sesuite-mcp; confirmar na homologação |
+| Propriedade que liga campo ao fieldset no designer e no export | Desconhecida. A IDE procura referências entre itens (objeto, OID, elemento na página) e só as aceita se formarem uma árvore até um fieldset; sem isso usa a posição |
+| `fgresponsiveform` marca o formulário responsivo | Hipótese (nome do parâmetro de descoberta). Se não for, um responsivo sem estrutura usa a posição |
+| `cafeItems` traz todos os componentes do layout aberto | Hipótese. Se faltar algum, ele não entra no `show` (segue disponível em `filled`) |
 
 ## Desenvolvimento
 
@@ -82,6 +87,7 @@ Temas antigos continuam válidos: chave ausente ou inválida recebe o padrão.
 
 ## Histórico
 
+- **0.8.4:** `show` só escolhe campos com uso confirmado no layout atual e fieldset confirmado pela estrutura; campos removidos na mesma revisão saem na hora, sem nova requisição.
 - **0.8.3:** não desiste enquanto o SESuite ainda pode estar montando o editor depois do carregamento; teste de transições independente do tema; CI também nas branches de trabalho.
 - **0.8.2:** o fundo do tema não sai entre tentativas; começa antes da primeira pintura; cobre popup, nova guia e frameset fora do endereço do editor; desistência rápida quando a IDE não pode assumir; testes que filmam as transições.
 - **0.8.1:** abertura automática não se perde ao reiniciar o navegador ou recarregar a extensão; reconhece a regra em popup, nova guia e frame pelo campo `preEditor_tx`; não depende do fim do carregamento da página; revogação remove o registro.

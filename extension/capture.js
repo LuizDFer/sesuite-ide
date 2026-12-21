@@ -22,7 +22,7 @@ function capture(tabId, frameId, origin, revision, manual = false) {
 async function captureOnce(tabId, frameId, origin, revision, manual) {
   const key = cacheKey(origin, revision), pattern = originPattern(origin);
   const current = await readCache(key), now = Date.now();
-  if (!manual && current?.catalog && current.expiresAt > now) return current;
+  if (!manual && current?.catalog && current.expiresAt > now) return refresh(tabId, frameId, origin, revision, key, current);
   if (current && now - current.attempt < COOLDOWN_MS) {
     if (current.catalog && current.expiresAt > now) return current;
     throw new Error("Aguarde um minuto entre capturas.");
@@ -45,12 +45,28 @@ async function captureOnce(tabId, frameId, origin, revision, manual) {
     target: {tabId, frameIds: [frameId]}, world: "MAIN",
     func: acquire, args: [revision, origin, network]
   });
-  const catalog = await normalize(result?.result, revision);
+  const {catalog, exported} = await normalize(result?.result, revision, current?.exported);
   if (authorized && !await chrome.permissions.contains({origins: [pattern]})) throw new Error("Permissão revogada.");
-  const record = {attempt: Date.now(), expiresAt: Date.now() + CACHE_MS, catalog};
+  const record = {attempt: Date.now(), expiresAt: Date.now() + CACHE_MS, catalog, exported};
   await chrome.storage.session.set({[key]: record});
   await trimCache();
   return record;
+}
+
+// Só o export (rede) fica em cache. O designer e o export já carregados na janela são relidos a cada
+// uso, sem requisição: campo removido ou movido na mesma revisão aparece na hora.
+async function refresh(tabId, frameId, origin, revision, key, current) {
+  try {
+    const [result] = await chrome.scripting.executeScript({
+      target: {tabId, frameIds: [frameId]}, world: "MAIN", func: acquire, args: [revision, origin, false]
+    });
+    const {catalog, exported} = await normalize(result?.result, revision, current.exported);
+    const record = {...current, catalog, exported};
+    await chrome.storage.session.set({[key]: record});
+    return record;
+  } catch {
+    return current;
+  }
 }
 
 // Cache de sessão
@@ -80,6 +96,38 @@ async function acquire(revision, expectedOrigin, network = true) {
   const own = (obj,key)=>Object.getOwnPropertyDescriptor(obj||{},key)?.value;
   const take = (obj,fields)=>Object.fromEntries(fields.filter(k=>["string","number","boolean"].includes(typeof obj?.[k])).map(k=>[k,typeof obj[k]==="boolean"?obj[k]:String(obj[k]).slice(0,256)]));
   const project = (obj,fields)=>Object.fromEntries(Object.entries(obj||{}).map(([k,v])=>[k,take(v,fields)]));
+  // Referências estruturais entre itens já carregados (identidade de objeto, OID ou elemento que contém
+  // o elemento do outro). Sem nomes de propriedade conhecidos: catalog.js decide qual delas é de pai.
+  function linksOf(list, oidOf) {
+    const byValue = new Map(), out = new Map(), item = new Map();
+    for (const x of list) { const oid = oidOf(x); if (valid(oid)) { byValue.set(x, oid); byValue.set(oid, oid); item.set(oid, x); } }
+    const elements = new Map();
+    for (const x of list) {
+      const own = byValue.get(x), found = {};
+      if (!own) continue;
+      for (const k of Object.keys(x).slice(0, 200)) {
+        const v = x[k];
+        if (v && typeof v === "object" && v.nodeType === 1 && typeof v.contains === "function") {
+          if (!elements.has(k)) elements.set(k, new Map());
+          elements.get(k).set(v, own);
+          continue;
+        }
+        const ref = byValue.get(v && typeof v === "object" ? v : String(v ?? ""));
+        if (ref && ref !== own && k !== "oid" && !keys.includes(k) && /^[A-Za-z0-9_$-]{1,64}$/.test(k)) found[k] = ref;
+      }
+      out.set(x, found);
+    }
+    for (const [k, map] of elements) {
+      if (!/^[A-Za-z0-9_$-]{1,63}$/.test(k)) continue;
+      for (const [el, own] of map) {
+        let up = el.parentElement;
+        for (let i = 0; up && i < 60 && !map.has(up); i++) up = up.parentElement;
+        const ref = up && map.get(up);
+        if (ref && ref !== own) out.get(item.get(own))["#" + k] = ref;
+      }
+    }
+    return out;
+  }
   const visited = new Set();
   const queue = [];
   const candidates = new Set();
@@ -122,8 +170,10 @@ async function acquire(revision, expectedOrigin, network = true) {
       if(versions.length===1&&String(versions[0]?.oid)===revision&&valid(entity)&&form.entityList?.[entity]?.idname&&
         form.itemList&&form.AttListData&&[form.itemList,form.AttListData,form.referenceList||{}].every(x=>Object.keys(x).length<=10000)){
         addEntity(entity);
-        forms.push({form:{formData:{[revision]:{oid:revision}},oidentity:entity,entityList:{[entity]:take(form.entityList[entity],["idname"])},
-          itemList:project(form.itemList,keys),AttListData:project(form.AttListData,["oidattrmodel","idname"]),
+        const entriesOf=Object.entries(form.itemList),refs=linksOf(entriesOf.map(([,v])=>v),v=>String(v?.oid??entriesOf.find(([,y])=>y===v)?.[0]??""));
+        const itemList=Object.fromEntries(entriesOf.map(([k,v])=>[k,{...take(v,keys),links:refs.get(v)||{}}]));
+        forms.push({form:{formData:{[revision]:{oid:revision,...take(versions[0],["fgresponsiveform"])}},oidentity:entity,entityList:{[entity]:take(form.entityList[entity],["idname"])},
+          itemList,AttListData:project(form.AttListData,["oidattrmodel","idname"]),
           referenceList:project(form.referenceList,["oid","idname"])}});
       }
     }
@@ -142,7 +192,8 @@ async function acquire(revision, expectedOrigin, network = true) {
     if (!Array.isArray(list)) return;
 
     if(list.length>10000)return;
-    const items = list.filter(x=>x?.cafeClass==="cafeItem").map(item=>take(item,keys));
+    const cafe = list.filter(x=>x?.cafeClass==="cafeItem"), refs = linksOf(cafe, x => String(x?.oid ?? ""));
+    const items = cafe.map(item=>({...take(item,keys),links:refs.get(item)||{}}));
     if (items.length) designers.push(items);
   }
 
@@ -253,11 +304,13 @@ async function acquire(revision, expectedOrigin, network = true) {
 }
 
 // Normalização do catálogo
-async function normalize(data, revision) {
+async function normalize(data, revision, cached = null) {
   if (!data) throw new Error("Captura não retornada.");
   let exported = null;
   let designer = null;
-  const warnings = [data.error].filter(Boolean);
+  // Export em cache da mesma revisão e entidade substitui a rede; o aviso de "só local" não se aplica.
+  const reuse = !data.encoded && !data.form && cached?.revision === revision && (!data.entity || cached.entity === data.entity);
+  const warnings = [reuse ? "" : data.error].filter(Boolean);
 
   if (data.encoded||data.form) {
     try {
@@ -272,6 +325,7 @@ async function normalize(data, revision) {
     }
   }
 
+  if (!exported && reuse) exported = cached;
   if (data.designer) designer = SECatalog.normalizeDesigner(data.designer);
   if (!exported && !designer) throw new Error(warnings.join(" ") || "Nenhuma fonte estrutural encontrada.");
   const catalog = SECatalog.catalog(SECatalog.reconcile(exported, designer));
@@ -280,5 +334,5 @@ async function normalize(data, revision) {
   for(const a of activities)counts.set(a.id,(counts.get(a.id)||0)+1);
   catalog.activities=activities.filter(a=>counts.get(a.id)===1);
   if (catalog.revision !== revision) throw new Error("Catálogo de outra revisão.");
-  return catalog;
+  return {catalog, exported};
 }

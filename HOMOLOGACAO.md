@@ -1,11 +1,11 @@
-# Homologação no SESuite — 0.8.3
+# Homologação no SESuite — 0.8.4
 
-Cerca de 45 minutos. A 0.7.0 (`experimental/visual-070`) passou pelos itens já testados no SESuite real sem problemas relatados; a 0.8.0 muda só a transição visual (seção E) e a documentação. Repita os itens 1 a 7 e faça a seção E. A 0.8.1 muda a abertura automática e o reconhecimento da janela (seção F); a 0.8.2 e a 0.8.3, a cobertura nas transições (seção G). Use um **formulário e uma regra descartáveis**, em ambiente autorizado. Guarde antes uma cópia do texto da regra.
+Cerca de 45 minutos. A 0.7.0 (`experimental/visual-070`) passou pelos itens já testados no SESuite real sem problemas relatados; a 0.8.0 muda só a transição visual (seção E) e a documentação. Repita os itens 1 a 7 e faça a seção E. A 0.8.1 muda a abertura automática e o reconhecimento da janela (seção F); a 0.8.2 e a 0.8.3, a cobertura nas transições (seção G); a 0.8.4, os campos do `show` (seção H). Use um **formulário e uma regra descartáveis**, em ambiente autorizado. Guarde antes uma cópia do texto da regra.
 
 ## Preparar
 
 1. Desative as extensões SESuite Autocomplete e Smart Tools avulsas.
-2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser a do `manifest.json`: 0.8.3 nesta branch (0.8.0 na `main`; 0.8.1 em `claude/wonderful-planck-pbtdj3`). Para voltar à anterior, carregue a pasta `extension` da branch `experimental/visual-070` (0.7.0).
+2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser a do `manifest.json`: 0.8.4 nesta branch (0.8.0 na `main`; 0.8.1 em `claude/wonderful-planck-pbtdj3`). Para voltar à anterior, carregue a pasta `extension` da branch `experimental/visual-070` (0.7.0).
 3. Regra de teste, trocando `fdTeste` por um fieldset do formulário. Não use funções aninhadas, como `DIA(HOJE())`: o sesuite-mcp registra que elas não compilam.
 
 ```
@@ -112,6 +112,22 @@ Em todos os itens, o editor original e a ribbon não podem aparecer nem por um i
 | 47 | Ctrl+S (a janela recarrega), três vezes | Fundo do tema até a IDE voltar | |
 | 48 | Uma tela do SESuite que não é regra | Aparece normalmente, sem fundo | |
 | 49 | Abrir uma regra logo depois de entrar no SESuite (cache vazio) | Fundo do tema até a IDE; o original não aparece mesmo se a ribbon demorar a montar | |
+
+## H. Campos do show (novo na 0.8.4)
+
+Use um formulário descartável com dois fieldsets, um deles dentro do outro, e o designer aberto. Em cada item, digite `show` + Tab e confira os campos escolhidos.
+
+| # | Ação | Esperado | Resultado |
+| --- | --- | --- | --- |
+| 50 | Formulário sem alterações | Só campos visíveis no layout, cada um no seu fieldset | |
+| 51 | Remover do layout um campo obrigatório (não salvar o formulário) e abrir a regra de novo | O campo removido não aparece; `filled` ainda o oferece | |
+| 52 | Mover um campo para outro fieldset (mesma revisão) | O campo passa a contar no novo fieldset | |
+| 53 | Fieldset dentro de fieldset | O de fora prefere o campo direto; o de dentro, o seu | |
+| 54 | Campo oculto por regra ou no desenho | Continua no catálogo; não é tratado como removido | |
+| 55 | Formulário responsivo | Campos no fieldset certo, ou o fieldset apontado como sem campo; nunca de outro fieldset | |
+| 56 | Fieldset só com atributos que não estão no layout | Aviso de fieldset sem campo válido, sem regra inventada | |
+
+Se algum campo vier de outro fieldset ou um campo do layout ficar de fora, anote o item e os IDs envolvidos.
 
 ## Se aparecer uma barra com duas opções
 
