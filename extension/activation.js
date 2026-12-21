@@ -34,10 +34,13 @@ function probe(scanChildren=false,automatic=false,address=""){
       }
       if(!shown)continue;
       const all=[...doc.querySelectorAll("textarea")].filter(eligible), exact=all.filter(named);
-      recognized=recognized||known;count+=all.length;
-      if(known&&exact.length>1)ambiguous=true;
+      // Sem o endereço conhecido (popup, nova guia, outro caminho), vale a estrutura da janela:
+      // o campo original preEditor_tx, nome exato. A ponte ainda confirma representação e Salvar.
+      const marked=exact.some(el=>/^preEditor_tx$/i.test(el.id)||/^preEditor_tx$/i.test(el.name));
+      recognized=recognized||known||marked;count+=all.length;
+      if((known||marked)&&exact.length>1)ambiguous=true;
       const focusedSource=focused&&all.includes(doc.activeElement)?doc.activeElement:null;
-      const source=known?(exact.length===1?exact[0]:!exact.length&&all.length===1?all[0]:null):null;
+      const source=known?(exact.length===1?exact[0]:!exact.length&&all.length===1?all[0]:null):marked&&exact.length===1?exact[0]:null;
       if(source)candidates.push({source,kind:exact.length===1?"named":"unique",rev,focused:source===focusedSource});
       else if(focusedSource)candidates.push({source:focusedSource,kind:"manual",rev:"",focused:true});
     }catch{} // An inaccessible frame is not a candidate.
@@ -153,18 +156,48 @@ async function activate(tab,automatic=false,address="",frameId=0){
   finally{busy.delete(tab.id);}
 }
 chrome.action.onClicked.addListener(tab=>activate(tab));
-// Abertura automática registrada por versões anteriores (document_idle): passa a começar com a página,
-// para o fundo do tema aparecer antes do editor original.
-chrome.runtime.onInstalled.addListener(async()=>{
-  const [script]=await chrome.scripting.getRegisteredContentScripts({ids:["seide-auto"]}).catch(()=>[]);
-  if(script&&script.runAt!=="document_start")await chrome.scripting.updateContentScripts([{id:"seide-auto",runAt:"document_start"}]).catch(()=>{});
-});
 
-function autoWindow(address,origin){
+// Abertura automática. O registro do script é refeito a partir da configuração local sempre que o
+// service worker inicia (navegador reiniciado, extensão recarregada ou atualizada) e quando o acesso
+// muda: o navegador pode descartar registros dinâmicos. Só o host autorizado; sem a permissão,
+// nada fica registrado. O domínio fica apenas em chrome.storage.local.
+const autoId="seide-auto";
+function autoSite(origin){
+  const url=new URL(origin);
+  if(!["https:","http:"].includes(url.protocol))throw Error("Endereço inválido.");
+  return {protocol:url.protocol,hostname:url.hostname,permission:url.protocol+"//"+url.hostname+"/*"};
+}
+let autoQueue=Promise.resolve();
+function syncAuto(){
+  return autoQueue=autoQueue.catch(()=>{}).then(async()=>{
+    const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
+    const [current]=await chrome.scripting.getRegisteredContentScripts({ids:[autoId]});
+    let site=null;try{site=autoOrigin?autoSite(autoOrigin):null;}catch{}
+    if(!site||!await chrome.permissions.contains({origins:[site.permission]})){
+      if(current)await chrome.scripting.unregisterContentScripts({ids:[autoId]});
+      return false;
+    }
+    // Todo o host autorizado (popups about:blank herdam a origem de quem abriu); auto.js só
+    // conversa com a extensão quando a própria janela mostra a evidência da regra.
+    const script={id:autoId,matches:[site.permission],js:["auto.js"],runAt:"document_start",allFrames:true,matchOriginAsFallback:true,persistAcrossSessions:true};
+    const same=current&&JSON.stringify([current.matches,current.js,current.runAt,current.allFrames,!!current.matchOriginAsFallback])===
+      JSON.stringify([script.matches,script.js,script.runAt,script.allFrames,true]);
+    if(!current)await chrome.scripting.registerContentScripts([script]);
+    else if(!same)await chrome.scripting.updateContentScripts([script]);
+    return true;
+  });
+}
+syncAuto().catch(()=>{});
+chrome.permissions.onAdded?.addListener(()=>syncAuto().catch(()=>{}));
+// Endereço da guia para conferir que ela não mudou de página. Popup escrito com document.write
+// continua "about:blank" na guia, mas o documento herda o endereço de quem abriu: sem comparação.
+const address=url=>/^https?:/i.test(url||"")?url:"";
+// Mesmo host autorizado (protocolo e nome; qualquer porta, como a permissão).
+function autoSender(sender,origin){
   try{
-    const url=new URL(address);
-    return url.origin===origin&&/\/generic\/gn_editor(?:\/|$)/i.test(url.pathname)&&
-      [...url.searchParams].some(([k,v])=>k.toLowerCase()==="classname"&&v.toLowerCase()==="formeditor");
+    const site=autoSite(origin);
+    const from=new URL(sender.origin&&sender.origin!=="null"?sender.origin:sender.url);
+    return from.protocol===site.protocol&&from.hostname===site.hostname;
   }catch{return false;}
 }
 // Rascunhos somem com a aba, depois de 8 horas, com a autorização ou com o navegador.
@@ -175,7 +208,13 @@ async function dropDrafts(test){
 }
 chrome.tabs.onRemoved.addListener(id=>dropDrafts(key=>key.startsWith("draft|"+id+"|")));
 chrome.runtime.onMessage.addListener((message,sender,respond)=>{
-  if(sender.id!==chrome.runtime.id||!sender.tab?.id)return;
+  if(sender.id!==chrome.runtime.id)return;
+  // Página de opções: ativar ou desativar refaz o registro aqui, numa fila só.
+  if(message?.type==="seide:sync"&&sender.url?.startsWith(chrome.runtime.getURL("options.html"))){
+    syncAuto().then(active=>respond({active}),()=>respond({active:false}));
+    return true;
+  }
+  if(!sender.tab?.id)return;
   if(message?.type==="seide:failed"){
     chrome.storage.session.set({diagnostic:message.diagnostic||null});
     badge(sender.tab.id,"ORIG","SESuite IDE: representação não confirmada; editor original mantido. Veja o diagnóstico nas opções.","#a36525");
@@ -193,9 +232,10 @@ chrome.runtime.onMessage.addListener((message,sender,respond)=>{
   if(message?.type!=="seide:auto")return;
   (async()=>{
     const {autoOrigin}=await chrome.storage.local.get("autoOrigin");
-    return !!autoOrigin&&autoWindow(sender.url,autoOrigin)&&await activate(sender.tab,true,sender.tab.url||"",sender.frameId);
+    return !!autoOrigin&&autoSender(sender,autoOrigin)&&
+      await chrome.permissions.contains({origins:[autoSite(autoOrigin).permission]})&&await activate(sender.tab,true,address(sender.tab.url),sender.frameId);
   })().then(open=>respond({open}),()=>respond({open:false}));
   return true;
 });
-// Acesso revogado: nenhum metadado do domínio permanece na sessão.
-chrome.permissions.onRemoved.addListener(()=>{originBudget.clear();return chrome.storage.session.clear();});
+// Acesso revogado: o script deixa de ser registrado e nenhum metadado do domínio permanece na sessão.
+chrome.permissions.onRemoved.addListener(()=>{originBudget.clear();syncAuto().catch(()=>{});return chrome.storage.session.clear();});

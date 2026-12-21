@@ -1,4 +1,4 @@
-# SESuite IDE 0.8.0
+# SESuite IDE 0.8.1
 
 Extensão para Chrome e Edge que troca a área de edição de regras do SESuite por um editor CodeMirror. O SESuite continua sendo o motor: diálogos, compilação, verificação de erros e gravação são dele. A extensão só conecta os dois.
 
@@ -6,7 +6,7 @@ Homologação em andamento no SESuite real: [HOMOLOGACAO.md](HOMOLOGACAO.md). A 
 
 ## Instalação
 
-1. Use a pasta `extension/` do repositório ou o pacote `sesuite-ide-0.8.0.zip`, que é a mesma pasta compactada (extraia antes).
+1. Use a pasta `extension/` do repositório ou o pacote `sesuite-ide-0.8.1.zip`, que é a mesma pasta compactada (extraia antes).
 2. Em `chrome://extensions` ou `edge://extensions`, ative o modo de desenvolvedor e clique em **Carregar sem compactação**, escolhendo a pasta extraída.
 3. Abra uma regra e clique no ícone da extensão (ou Ctrl+Shift+Y). Para abrir sozinha, informe o endereço do SESuite nas opções e clique em **Autorizar e ativar**.
 
@@ -52,6 +52,7 @@ Temas antigos continuam válidos: chave ausente ou inválida recebe o padrão.
 
 ## Como a IDE trabalha com o SESuite
 
+- **Abertura automática:** autorizada uma vez por domínio nas opções; o endereço fica só no navegador (`chrome.storage.local`). A cada início do navegador, recarga ou atualização da extensão, o registro é refeito a partir dessa configuração, se a permissão continuar concedida. Revogada no navegador, o registro sai e as opções avisam. A janela da regra é reconhecida pelo endereço do editor (`gn_editor`, `classname=formeditor`) ou, em popup, nova guia ou frame com outro endereço, pelo campo original `preEditor_tx`. Outras páginas do mesmo domínio não são alteradas.
 - **Abertura:** a IDE só cobre a janela se encontrar a apresentação da fórmula e o botão Salvar. Caso contrário o original fica intacto, o ícone mostra `ORIG` e as opções trazem um diagnóstico local, sem o texto da regra.
 - **Transição:** na abertura automática, a janela da regra mostra só a cor de fundo do tema até a IDE ficar pronta. É CSS aplicado ao documento, sem elemento novo e sem bloquear cliques. Ele sai quando a IDE assume, quando a abertura não acontece ou, por segurança, em 12 s; nesses casos o editor original volta a aparecer.
 - **Diálogos internos:** a IDE dá lugar ao fundo do tema e o diálogo original aparece por cima, por um recorte do tamanho dele na cobertura. Ao fechar o diálogo, a IDE volta sozinha. Se um painel do SESuite ficar aberto sem ser diálogo, clicar no fundo volta à IDE. Pop-ups em janela própria e alertas do navegador já aparecem por cima e não mudam nada.
@@ -81,6 +82,7 @@ Temas antigos continuam válidos: chave ausente ou inválida recebe o padrão.
 
 ## Histórico
 
+- **0.8.1:** abertura automática não se perde ao reiniciar o navegador ou recarregar a extensão; reconhece a regra em popup, nova guia e frame pelo campo `preEditor_tx`; não depende do fim do carregamento da página; revogação remove o registro.
 - **0.8.0:** fundo do tema na abertura e durante diálogos internos; documentação e versão consolidadas.
 - **0.7.0:** identidade visual (busca compacta, cores neutras, fonte pelo tema, guias de indentação); correções de autocomplete (variável e operador `E` preservados) e de indentação de `SE … FIM` numa linha; Ctrl+K rápido em páginas pesadas; painel ao lado do popup não trava mais a IDE.
 - **0.6:** ponte nativa (sincronização conferida na tela, diálogos e salvamento originais, rascunho).

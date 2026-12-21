@@ -1,11 +1,11 @@
-# Homologação no SESuite — 0.8.0
+# Homologação no SESuite — 0.8.1
 
-Cerca de 45 minutos. A 0.7.0 (`experimental/visual-070`) passou pelos itens já testados no SESuite real sem problemas relatados; a 0.8.0 muda só a transição visual (seção E) e a documentação. Repita os itens 1 a 7 e faça a seção E. Use um **formulário e uma regra descartáveis**, em ambiente autorizado. Guarde antes uma cópia do texto da regra.
+Cerca de 45 minutos. A 0.7.0 (`experimental/visual-070`) passou pelos itens já testados no SESuite real sem problemas relatados; a 0.8.0 muda só a transição visual (seção E) e a documentação. Repita os itens 1 a 7 e faça a seção E. A 0.8.1 muda só a abertura automática e o reconhecimento da janela (seção F). Use um **formulário e uma regra descartáveis**, em ambiente autorizado. Guarde antes uma cópia do texto da regra.
 
 ## Preparar
 
 1. Desative as extensões SESuite Autocomplete e Smart Tools avulsas.
-2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser a do `manifest.json`: 0.8.0 na `main`. Para voltar à anterior, carregue a pasta `extension` da branch `experimental/visual-070` (0.7.0).
+2. Carregue a pasta `extension` em `edge://extensions` (modo de desenvolvedor, "Carregar sem pacote"). A versão deve ser a do `manifest.json`: 0.8.1 nesta branch (0.8.0 na `main`). Para voltar à anterior, carregue a pasta `extension` da branch `experimental/visual-070` (0.7.0).
 3. Regra de teste, trocando `fdTeste` por um fieldset do formulário. Não use funções aninhadas, como `DIA(HOJE())`: o sesuite-mcp registra que elas não compilam.
 
 ```
@@ -78,6 +78,25 @@ O item 6 decide a integridade. Se o texto voltar diferente, interrompa e não us
 | 31 | Abrir uma regra que a IDE não reconheça (ou com a extensão sem permissão) | Em até alguns segundos o editor original aparece normalmente | |
 
 Se algum diálogo aparecer cortado ou atrás do fundo, anote o tipo (janela, camada na página, frame) e volte para a 0.7.0.
+
+## F. Abertura automática e janelas (novo na 0.8.1)
+
+Autorize o endereço uma vez nas opções antes de começar.
+
+| # | Ação | Esperado | Resultado |
+| --- | --- | --- | --- |
+| 32 | Abrir uma regra pelo caminho normal | Abre sozinha, sem clicar no ícone | |
+| 33 | Abrir uma regra que o SESuite mostra em popup separado | Abre sozinha no popup | |
+| 34 | Abrir uma regra em nova guia (Ctrl+clique ou menu do navegador, se existir) | Abre sozinha na guia | |
+| 35 | Regra dentro de frame ou iframe de outra tela | Abre só no frame da regra; a tela em volta fica como está | |
+| 36 | Salvar (a janela recarrega) | A IDE volta sozinha | |
+| 37 | Fechar e reabrir o Edge; abrir uma regra | Abre sozinha, sem autorizar de novo | |
+| 38 | Recarregar a extensão em `edge://extensions`; abrir uma regra | Abre sozinha, sem autorizar de novo | |
+| 39 | Abrir outras telas do SESuite (listas, formulários comuns) | Nada muda nelas | |
+| 40 | Em `edge://extensions` → Detalhes → Acesso ao site, escolher "Ao clicar"; abrir uma regra | Não abre sozinha; o ícone continua funcionando; as opções dizem que o acesso foi removido | |
+| 41 | Voltar a autorizar nas opções | Pede a permissão uma vez e volta a abrir sozinha | |
+
+Se uma janela de regra não abrir sozinha, anote como ela foi aberta (popup, guia, frame) e o que o ícone mostra ao passar o mouse.
 
 ## Se aparecer uma barra com duas opções
 

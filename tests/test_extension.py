@@ -4,6 +4,7 @@ from threading import Thread
 from urllib.parse import urlsplit
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from playwright.sync_api import sync_playwright
 from browser_support import extension_context
 
@@ -33,7 +34,15 @@ PAGES = {
     "/ribbon.php": SAVE,
     "/text.php": area("preEditor_tx"),
     "/ambiguous": SAVE + area("txRegra") + '<textarea id="another"></textarea>',
+    # Regra fora do caminho do editor: popup, nova guia ou frame de outra página do mesmo host.
+    "/rule.php": SAVE + area("preEditor_tx"),
+    "/shell.php": '<p>aplicação</p><iframe src="/rule.php?frame=1" style="width:90%;height:400px"></iframe>',
+    "/notes.php": SAVE + '<textarea id="notes">anotação</textarea>',
+    "/launcher.php": """<button id="popup" onclick="window.open('/rule.php?popup=1','regra','popup,width=900,height=600')">popup</button>
+<button id="blank" onclick="const w=window.open('','vazia','popup,width=900,height=600');w.document.write(RULE);w.document.close()">vazia</button>
+<a id="tab" href="/rule.php?tab=1" target="_blank">guia</a>""",
 }
+PAGES["/launcher.php"] += "<script>const RULE=" + json.dumps('<meta charset="utf-8">' + PAGES["/rule.php"]).replace("</", "<\\/") + "</script>"
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -128,11 +137,11 @@ with sync_playwright() as p, extension_context(p, authorize=base) as (ctx, worke
     page.set_default_timeout(8000)
     registered = "async()=>(await chrome.scripting.getRegisteredContentScripts({ids:['seide-auto']})).length"
     assert worker.evaluate(registered) == 1
-    for case in ("real-name.php", "frameset.php"):
-        page.goto(base + PREFIX + case + EDITOR)
+    for case in ("real-name.php" + EDITOR, "frameset.php" + EDITOR, "real-name.php?classname=other"):
+        page.goto(base + PREFIX + case)
         page.locator(".cm-content").wait_for()
         print("PASS abertura automática", case, flush=True)
-    for address in ("/ambiguous", PREFIX + "real-name.php?classname=other", PREFIX + "editor.php" + EDITOR, PREFIX + "ambiguous-names.php" + EDITOR):
+    for address in ("/ambiguous", "/notes.php", PREFIX + "editor.php" + EDITOR, PREFIX + "ambiguous-names.php" + EDITOR):
         page.goto(base + address)
         page.wait_for_timeout(500)
         assert page.locator(".seide-cover").count() == 0, address
@@ -166,3 +175,70 @@ with sync_playwright() as p, extension_context(p) as (ctx, worker):
     options.locator("#status", has_text="Tema importado").wait_for()
     assert options.locator("#fontFamily").input_value() == "Consolas" and options.locator("#indentGuides").is_checked()
     print("PASS fonte e guias do tema JSON nas opções; tema antigo mantém o padrão", flush=True)
+
+# 4. Janelas reais da regra fora do endereço conhecido, reinício do navegador e revogação.
+def edits(page, frame=None):
+    """A IDE abriu nesta janela e escreve no campo original."""
+    frame = frame or page.main_frame
+    frame.locator(".cm-content").wait_for(timeout=9000)
+    frame.locator(".cm-content").press("Control+End")
+    page.keyboard.insert_text("\nx = 1")
+    frame.wait_for_function("t=>document.querySelector('#preEditor_tx').value===t", arg=CODE + "\nx = 1")
+    page.once("dialog", lambda d: d.accept())
+
+
+with TemporaryDirectory(ignore_cleanup_errors=True) as home:
+    with sync_playwright() as p:
+        with extension_context(p, authorize=base, home=home) as (ctx, worker):
+            launcher = ctx.new_page()
+            launcher.set_default_timeout(8000)
+            launcher.goto(base + "/launcher.php")
+            for button, name in (("#popup", "popup separado"), ("#blank", "popup sem endereço (about:blank)"), ("#tab", "nova guia")):
+                with ctx.expect_page() as opened:
+                    launcher.locator(button).click()
+                edits(opened.value)
+                opened.value.close()
+                print("PASS abertura automática em", name, flush=True)
+            page = ctx.new_page()
+            page.goto(base + "/shell.php")
+            # A IDE fica no próprio frame da regra; a aplicação em volta não é tomada.
+            edits(page, next(f for f in page.frames if "rule.php" in f.url))
+            assert page.main_frame.locator(".seide-cover").count() == 0
+            print("PASS abertura automática em iframe de outra página do mesmo host", flush=True)
+            page.goto(base + "/notes.php")
+            page.wait_for_timeout(1500)
+            assert page.locator(".seide-cover").count() == 0 and page.locator("#notes").input_value() == "anotação"
+            print("PASS página do mesmo host sem a regra não é alterada", flush=True)
+
+        # Mesmo perfil, navegador reaberto: o registro volta sozinho, sem nova autorização.
+        with extension_context(p, home=home) as (ctx, worker):
+            assert worker.evaluate("async()=>(await chrome.scripting.getRegisteredContentScripts({ids:['seide-auto']})).length") == 1
+            page = ctx.new_page()
+            page.goto(base + PREFIX + "real-name.php" + EDITOR)
+            edits(page)
+            print("PASS após reiniciar o navegador a abertura automática continua, sem nova autorização", flush=True)
+
+        # Acesso ao site retirado pelo usuário (extensão "ao clicar"): nada abre sozinho e a opção avisa.
+        prefs = Path(home) / "profile/Default/Preferences"
+        data = json.loads(prefs.read_text(encoding="utf-8"))
+        for ext in data["extensions"]["settings"].values():
+            if ext.get("path", "").endswith("extension"):
+                ext["withholding_permissions"] = True
+                ext.pop("runtime_granted_permissions", None)
+        prefs.write_text(json.dumps(data), encoding="utf-8")
+        with extension_context(p, home=home) as (ctx, worker):
+            for _ in range(50):
+                if worker.evaluate("async()=>(await chrome.scripting.getRegisteredContentScripts({ids:['seide-auto']})).length") == 0:
+                    break
+                ctx.pages[0].wait_for_timeout(100)
+            assert worker.evaluate("chrome.permissions.contains({origins:['http://127.0.0.1/*']})") is False
+            assert worker.evaluate("async()=>(await chrome.scripting.getRegisteredContentScripts({ids:['seide-auto']})).length") == 0
+            page = ctx.new_page()
+            page.goto(base + PREFIX + "real-name.php" + EDITOR)
+            page.wait_for_timeout(1500)
+            assert page.locator(".seide-cover").count() == 0
+            options = ctx.new_page()
+            options.goto("chrome-extension://" + worker.url.split("/")[2] + "/options.html")
+            options.locator("#autoStatus", has_text="Acesso ao site removido").wait_for()
+            assert options.locator("#autoEnable").is_enabled() and options.locator("#autoOrigin").input_value() == base
+            print("PASS revogação pelo usuário remove o registro; reativar pede a permissão de novo", flush=True)

@@ -1,8 +1,10 @@
 const {test}=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
 const script=fs.readFileSync(require.resolve("../extension/activation.js"),"utf8");
-function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin="",opened,registered=[]}={}){
- let callback,message,removed,closed,installed,calls=[],titles=[],badges=[],captures=[],session={},updates=[];
- const chrome={runtime:{id:"test-extension",onMessage:{addListener:f=>message=f},onInstalled:{addListener:f=>installed=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({settings:{},autoOrigin})},session:{get:async k=>k===null?{...session}:k in session?{[k]:session[k]}:{},remove:async k=>{for(const x of [].concat(k))delete session[x];},set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},tabs:{onRemoved:{addListener:f=>closed=f}},permissions:{onRemoved:{addListener:f=>removed=f}},scripting:{getRegisteredContentScripts:async({ids})=>registered.filter(x=>ids.includes(x.id)),updateContentScripts:async x=>updates.push(...x),executeScript:async x=>{
+function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,autoOrigin="",opened,registered=[],granted=true}={}){
+ let callback,message,removed,added,closed,calls=[],titles=[],badges=[],captures=[],session={},updates=[],local={settings:{},autoOrigin},access={granted};
+ const chrome={runtime:{id:"test-extension",getURL:x=>"chrome-extension://test-extension/"+x,onMessage:{addListener:f=>message=f}},action:{onClicked:{addListener:f=>callback=f},setTitle:async x=>titles.push(x.title),setBadgeText:async x=>badges.push(x.text),setBadgeBackgroundColor:async()=>{}},storage:{local:{get:async()=>({...local})},session:{get:async k=>k===null?{...session}:k in session?{[k]:session[k]}:{},remove:async k=>{for(const x of [].concat(k))delete session[x];},set:async x=>Object.assign(session,x),clear:async()=>{for(const k in session)delete session[k];}}},tabs:{onRemoved:{addListener:f=>closed=f}},permissions:{contains:async()=>access.granted,onAdded:{addListener:f=>added=f},onRemoved:{addListener:f=>removed=f}},scripting:{getRegisteredContentScripts:async({ids})=>registered.filter(x=>ids.includes(x.id)),
+  registerContentScripts:async x=>{updates.push(["register",...x]);registered.push(...x);},unregisterContentScripts:async({ids})=>{updates.push(["unregister",...ids]);registered.splice(0,registered.length,...registered.filter(x=>!ids.includes(x.id)));},
+  updateContentScripts:async x=>{updates.push(["update",...x]);for(const u of x)Object.assign(registered.find(r=>r.id===u.id),u);},executeScript:async x=>{
    calls.push(x);
    if(x.target.allFrames&&failAllFrames)throw Error("Cannot access an iframe");
    if(x.func?.name==="probe")return frames;
@@ -12,9 +14,9 @@ function setup(frames,{confirm=true,failAllFrames=false,failCatalogue=false,auto
  }}};
  const ctx=vm.createContext({chrome,Set,Error,String,console:{warn(){}},URL,importScripts(){},originBudget:new Map(),capture:async(...args)=>{captures.push(args);if(failCatalogue)throw Error("Catalogue unavailable");return {catalog:{groups:[],fields:[]}};}});
  vm.runInContext(script,ctx);
- return {click:()=>callback({id:10}),auto:(address,frameId=0,id="test-extension")=>new Promise(resolve=>{
-   if(!message({type:"seide:auto"},{url:address,frameId,id,tab:{id:10}},resolve))resolve();
- }),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),ask:(data,sender,respond)=>message(data,sender,respond),removed:()=>removed(),closeTab:id=>closed(id),install:()=>installed(),updates,probe:vm.runInContext("probe.toString()",ctx)};
+ return {click:()=>callback({id:10}),auto:(address,frameId=0,id="test-extension",origin)=>new Promise(resolve=>{
+   if(!message({type:"seide:auto"},{url:address,origin:origin??new URL(address).origin,frameId,id,tab:{id:10}},resolve))resolve();
+ }),local,access,registered,added:()=>added(),sync:(url="chrome-extension://test-extension/options.html")=>new Promise(resolve=>{if(!message({type:"seide:sync"},{id:"test-extension",url,tab:{id:3}},resolve))resolve("recusado");}),calls,titles,badges,captures,session,message:(data,sender)=>message(data,sender,()=>{}),ask:(data,sender,respond)=>message(data,sender,respond),removed:()=>removed(),closeTab:id=>closed(id),updates,probe:vm.runInContext("probe.toString()",ctx)};
 }
 function fixture(url,inputs=[],parent=null){
  const doc={querySelector:()=>null,querySelectorAll:()=>inputs,activeElement:null};
@@ -84,18 +86,23 @@ test("unrelated inaccessible iframe is skipped in recursive fallback",()=>{
  top.frames.unshift({get document(){throw Error("cross-origin")}});
  assert.equal(detect(top,true).source,el);
 });
-test("automatic opening requires exact known address, stored origin, stored frame origin and one named editor",async()=>{
+test("automatic opening requires the authorized host, this extension and one named editor; the window decides the evidence",async()=>{
  const good=[{frameId:4,result:{kind:"named",rev:"r"}}];
  const origin="https://example.test";
- for(const [address,frame,id,allowed] of [
+ for(const [address,frame,id,allowed,from] of [
    [url,0,"test-extension",true],
-   [url.replace("formeditor","other"),0,"test-extension",false],
-   [origin+"/other",0,"test-extension",false],
+   // Popup, nova guia ou outro caminho: a evidência é a estrutura conferida pela busca na própria janela.
+   [url.replace("formeditor","other"),0,"test-extension",true],
+   [origin+"/other",0,"test-extension",true],
+   ["about:blank",0,"test-extension",true,origin],
+   ["https://example.test:8443/se/x",0,"test-extension",true],
    [url.replace("example.test","else.test"),0,"test-extension",false],
+   [url.replace("https:","http:"),0,"test-extension",false],
+   ["about:blank",0,"test-extension",false,"null"],
    [url,1,"test-extension",true],[url,0,"untrusted",false]
  ]){
-  const p=setup(good,{autoOrigin:origin});await p.auto(address,frame,id);
-  assert.equal(p.calls.some(x=>x.files),allowed);
+  const p=setup(good,{autoOrigin:origin});await p.auto(address,frame,id,from);
+  assert.equal(p.calls.some(x=>x.files),allowed,address);
  }
  const off=setup(good);await off.auto(url);assert.equal(off.calls.length,0);
  for(const frames of [[{frameId:0,result:{kind:"manual"}}],[{frameId:0,result:{kind:"unique"}}],[{frameId:0,result:{mounted:true}}],[...good,{frameId:1,result:{kind:"named"}}],[...good,{frameId:1,result:{ambiguous:true}}]]){
@@ -113,10 +120,11 @@ test("an inaccessible iframe does not stop automatic opening; criteria stay the 
   assert.equal((await q.auto(url,3)).open,false);assert.ok(!q.calls.some(x=>x.files));
  }
 });
-function autoPage(address,openAt,background){
+function autoPage(address,openAt,background,textareas=[],readyState="complete"){
  const auto=fs.readFileSync(require.resolve("../extension/auto.js"),"utf8");
  const page={sent:0,waited:0,veiled:[],safety:0,sheets:[]};
- const document={readyState:"complete",get adoptedStyleSheets(){return page.sheets;},set adoptedStyleSheets(v){page.sheets=v;}};
+ const document={readyState,getElementsByTagName:()=>page.textareas,get adoptedStyleSheets(){return page.sheets;},set adoptedStyleSheets(v){page.sheets=v;}};
+ page.textareas=textareas;page.document=document;
  const ctx=vm.createContext({URL,location:{href:address},document,CSSStyleSheet:class{replaceSync(t){this.css=t;}},clearTimeout(){},
   setTimeout:(f,ms)=>{if(ms===12000){page.safety=ms;page.lift=f;return 1;}page.waited+=ms;f();},
   chrome:{storage:{local:{get:async()=>({settings:{background}})}},
@@ -125,10 +133,22 @@ function autoPage(address,openAt,background){
  return page;
 }
 test("late editor: the page asks again a few times and stops when it opens or time runs out",async()=>{
- for(const [address,openAt,expected] of [[url,3,3],[url,99,7],["https://example.test/other",1,0]]){
-  const page=autoPage(address,openAt);await page.run;
-  assert.equal(page.sent,expected);assert.ok(page.waited<=15000);
+ for(const [address,openAt,expected,textareas=[]] of [[url,3,3],[url,99,7],["https://example.test/other",1,0],
+   // Popup ou nova guia com outro endereço: o campo original basta; outro textarea não.
+   ["https://example.test/other",1,1,[{id:"preEditor_tx"}]],["about:blank",99,7,[{name:"PREEDITOR_TX"}]],
+   ["https://example.test/other",1,0,[{id:"preEditor_tx_extra"},{name:"formula"}]]]){
+  const page=autoPage(address,openAt,undefined,textareas);await page.run;
+  assert.equal(page.sent,expected,address);assert.ok(page.waited<=15000);
  }
+});
+test("a page that never finishes loading still opens shortly after the document is ready",async()=>{
+ const page=autoPage(url,1,undefined,[],"interactive");await page.run;
+ assert.equal(page.sent,1,"sent");assert.equal(page.waited,3000);
+});
+test("the editor field written later in a popup is found by the following attempts",async()=>{
+ const page=autoPage("about:blank",1);let checks=0;
+ page.document.getElementsByTagName=()=>++checks>=3?[{id:"preEditor_tx"}]:[];
+ await page.run;assert.equal(page.sent,1);assert.equal(checks,3);
 });
 test("opening shows only the theme background, lifted after the first answer and by a safety timer",async()=>{
  const page=autoPage(url,99,"#101010");await page.run;
@@ -136,12 +156,37 @@ test("opening shows only the theme background, lifted after the first answer and
  assert.equal(page.veiled[0].length,1);assert.match(page.veiled[0][0],/html::after\{[^}]*position:fixed;inset:0;[^}]*background:#101010;pointer-events:none\}/);
  assert.ok(page.veiled.slice(1).every(x=>!x.length));assert.equal(page.sheets.length,0);assert.equal(page.safety,12000);
  const bad=autoPage(url,1,"red;}body{display:none");await bad.run;assert.match(bad.veiled[0][0],/background:#282a36;/);
- const other=autoPage("https://example.test/other",1);await other.run;assert.equal(other.sheets.length,0);assert.equal(other.safety,0);
+ const other=autoPage("https://example.test/other",1,undefined,[{id:"preEditor_tx"}]);await other.run;assert.equal(other.sent,1);assert.equal(other.sheets.length,0);assert.equal(other.safety,0);
 });
-test("automatic opening registered by older versions moves to document start on update",async()=>{
- for(const [registered,expected] of [[[{id:"seide-auto",runAt:"document_idle"}],[{id:"seide-auto",runAt:"document_start"}]],[[{id:"seide-auto",runAt:"document_start"}],[]],[[],[]]]){
-  const p=setup([],{registered});await p.install();assert.equal(JSON.stringify(p.updates),JSON.stringify(expected));
- }
+const settle=()=>new Promise(r=>setTimeout(r,5));
+test("the registration is restored from the local setting whenever the worker starts",async()=>{
+ const origin="https://example.test:8443",want={id:"seide-auto",matches:["https://example.test/*"],js:["auto.js"],runAt:"document_start",allFrames:true,matchOriginAsFallback:true,persistAcrossSessions:true};
+ // Navegador reiniciado ou extensão recarregada: o registro sumiu, a autorização continua.
+ const lost=setup([],{autoOrigin:origin});await settle();
+ assert.equal(JSON.stringify(lost.updates),JSON.stringify([["register",want]]));
+ // Registro de versões anteriores (só o caminho do editor, document_idle): atualizado para o atual.
+ const old=setup([],{autoOrigin:origin,registered:[{id:"seide-auto",matches:["https://example.test/*generic/gn_editor/*"],js:["auto.js"],runAt:"document_idle",allFrames:true}]});await settle();
+ assert.equal(JSON.stringify(old.updates),JSON.stringify([["update",want]]));
+ // Já atual: nada muda.
+ const same=setup([],{autoOrigin:origin,registered:[{...want}]});await settle();assert.equal(same.updates.length,0);
+ // Sem configuração: nada é registrado.
+ const none=setup([]);await settle();assert.equal(none.updates.length,0);
+});
+test("revoked access removes the registration; granting again restores it without asking for the domain",async()=>{
+ const origin="https://example.test",p=setup([{frameId:0,result:{kind:"named"}}],{autoOrigin:origin});await settle();
+ assert.equal(p.registered.length,1);
+ p.access.granted=false;p.removed();await settle();
+ assert.equal(p.registered.length,0);assert.equal(p.local.autoOrigin,origin);
+ await p.auto(url);assert.ok(!p.calls.some(x=>x.files));
+ p.access.granted=true;p.added();await settle();assert.equal(p.registered.length,1);
+ // Desativado nas opções: sem domínio, o registro sai.
+ delete p.local.autoOrigin;assert.equal(JSON.stringify(await p.sync()),'{"active":false}');assert.equal(p.registered.length,0);
+});
+test("only the options page asks for a new registration",async()=>{
+ const p=setup([],{autoOrigin:"https://example.test"});await settle();
+ assert.equal(JSON.stringify(await p.sync()),'{"active":true}');
+ assert.equal(await p.sync("https://example.test/page"),"recusado");
+ assert.equal(await p.sync("chrome-extension://test-extension/editor.js"),"recusado");
 });
 test("drafts stay in session memory, separated by tab and rule, only for this extension",async()=>{
  const p=setup([]),me=tab=>({id:"test-extension",tab:{id:tab}}),send=(data,from)=>new Promise(r=>{if(!p.ask({type:"seide:draft",...data},from,r))r("recusado");});

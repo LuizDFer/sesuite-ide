@@ -13,11 +13,15 @@ CHANNEL = os.environ.get("SEIDE_CHANNEL", "msedge" if sys.platform == "win32" el
 
 
 @contextmanager
-def extension_context(playwright, authorize=None):
+def extension_context(playwright, authorize=None, home=None):
+    """home: pasta mantida entre aberturas (mesmo perfil e extensão), para simular o reinício do navegador."""
     with TemporaryDirectory(ignore_cleanup_errors=True) as temp:
+        temp = home or temp
         extension = Path(temp) / "extension"
-        shutil.copytree(ROOT / "extension", extension)
-        if authorize:
+        reopen = extension.exists()
+        if not reopen:
+            shutil.copytree(ROOT / "extension", extension)
+        if authorize and not reopen:
             manifest = extension / "manifest.json"
             data = json.loads(manifest.read_text(encoding="utf-8"))
             data["host_permissions"] = ["http://127.0.0.1/*"]
@@ -28,14 +32,28 @@ def extension_context(playwright, authorize=None):
             ignore_default_args=["--disable-popup-blocking"],
             args=["--no-sandbox", f"--disable-extensions-except={extension}", f"--load-extension={extension}"])
         try:
-            worker = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event("serviceworker")
+            saved = Path(temp) / "extension-id"
+            for _ in range(30):
+                if ctx.service_workers:
+                    break
+                ctx.pages[0].wait_for_timeout(100)
+            if ctx.service_workers:
+                worker = ctx.service_workers[0]
+            elif reopen:
+                # Reaberto: o worker pode já ter rodado e dormido. A página de opções o acorda.
+                with ctx.expect_event("serviceworker") as started:
+                    ctx.new_page().goto("chrome-extension://" + saved.read_text() + "/options.html")
+                worker = started.value
+            else:
+                worker = ctx.wait_for_event("serviceworker")
+            saved.write_text(worker.url.split("/")[2])
             # A partida do service worker pode terminar depois que a página já abriu.
             for _ in range(100):
                 if worker.evaluate("()=>!!globalThis.chrome?.action?.onClicked.hasListeners()"):
                     break
                 ctx.pages[0].wait_for_timeout(100)
             ctx.pages[0].wait_for_timeout(300)
-            if authorize:
+            if authorize and not reopen:
                 options = ctx.new_page()
                 options.goto("chrome-extension://" + worker.url.split("/")[2] + "/options.html")
                 options.locator("#autoOrigin").fill(authorize)

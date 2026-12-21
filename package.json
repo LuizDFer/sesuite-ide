@@ -1,6 +1,6 @@
 {
   "name": "sesuite-ide",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "SESuite IDE: editor CodeMirror sobre o editor de regras do SESuite",
   "scripts": {
     "build": "esbuild src/codemirror.js --bundle --minify --outfile=extension/codemirror.js",

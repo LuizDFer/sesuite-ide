@@ -1,25 +1,35 @@
-// Avisa a extensão em cada janela (ou frame) de regra carregada, inclusive após o SESuite recarregar ao salvar.
-// O editor pode surgir depois do carregamento: repete algumas vezes, com prazo, e para. Sem requisições.
 (async()=>{
+  // Roda em todo o host autorizado; só conversa com a extensão quando esta janela mostra a evidência
+  // da regra: o endereço do editor ou o campo original preEditor_tx (popup, nova guia, frame).
+  if(globalThis.__seideAuto)return;
+  globalThis.__seideAuto=true;
+  const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   const url=new URL(location.href);
-  if(!/\/generic\/gn_editor(?:\/|$)/i.test(url.pathname)||
-    ![...url.searchParams].some(([k,v])=>k.toLowerCase()==="classname"&&v.toLowerCase()==="formeditor"))return;
-  // Enquanto a IDE abre, só o fundo do tema. É CSS adotado pelo documento, sem elemento novo na página e
-  // sem bloquear cliques. Sai quando a IDE assume (activation.js), quando a primeira tentativa não abre
-  // ou, por segurança, em 12 s.
-  const veil=new CSSStyleSheet(),timer=setTimeout(()=>lift(),12000);
-  const lift=()=>{clearTimeout(timer);document.adoptedStyleSheets=document.adoptedStyleSheets.filter(s=>s!==veil);};
-  globalThis.__seideVeil={lift};
-  chrome.storage.local.get("settings").then(({settings})=>{
-    const color=/^#[0-9a-f]{6}$/i.test(settings?.background)?settings.background:"#282a36";
-    veil.replaceSync(`html::after{content:"";position:fixed;inset:0;z-index:2147483647;background:${color};pointer-events:none}`);
-  },lift);
-  document.adoptedStyleSheets=[...document.adoptedStyleSheets,veil];
-  if(document.readyState!=="complete")await new Promise(resolve=>window.addEventListener("load",resolve,{once:true}));
+  const listed=/\/generic\/gn_editor(?:\/|$)/i.test(url.pathname)&&
+    [...url.searchParams].some(([k,v])=>k.toLowerCase()==="classname"&&v.toLowerCase()==="formeditor");
+  const marked=()=>[...document.getElementsByTagName("textarea")].some(el=>/^preEditor_tx$/i.test(el.id)||/^preEditor_tx$/i.test(el.name));
+  let lift=()=>{};
+  // Fundo do tema só na janela de endereço conhecido, desde o início da página.
+  if(listed){
+    const veil=new CSSStyleSheet(),timer=setTimeout(()=>lift(),12000);
+    lift=()=>{clearTimeout(timer);document.adoptedStyleSheets=document.adoptedStyleSheets.filter(s=>s!==veil);};
+    globalThis.__seideVeil={lift};
+    chrome.storage.local.get("settings").then(({settings})=>{
+      const color=/^#[0-9a-f]{6}$/i.test(settings?.background)?settings.background:"#282a36";
+      veil.replaceSync(`html::after{content:"";position:fixed;inset:0;z-index:2147483647;background:${color};pointer-events:none}`);
+    },lift);
+    document.adoptedStyleSheets=[...document.adoptedStyleSheets,veil];
+  }
+  // Espera o documento e, por pouco tempo, o fim do carregamento. Por estado, não por evento:
+  // um recurso pendente não segura a abertura e document.write não apaga a espera.
+  while(document.readyState==="loading")await sleep(50);
+  for(let waited=0;document.readyState!=="complete"&&waited<3000;waited+=100)await sleep(100);
   for(const delay of [0,300,700,1000,2000,4000,7000]){
-    await new Promise(resolve=>setTimeout(resolve,delay));
+    await sleep(delay);
+    if(!listed&&!marked())continue;
     const answer=await chrome.runtime.sendMessage({type:"seide:auto"}).catch(()=>null);
     lift();
     if(!answer||answer.open)return;
   }
+  lift();
 })();
